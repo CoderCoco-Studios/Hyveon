@@ -1,0 +1,29 @@
+name: Notify docs site
+on:
+  push:
+    branches: [main]
+    paths: ["mintlify/**"]
+  workflow_dispatch:
+# The dispatch authenticates with the docs GitHub App's token, so the
+# workflow's own GITHUB_TOKEN needs no permissions.
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      # Short-lived token from the org's docs-dispatch GitHub App, scoped to the
+      # parent docs repo. DOCS_APP_CLIENT_ID is an org variable and
+      # DOCS_APP_PRIVATE_KEY an org secret, shared by every aggregated repo.
+      - name: Mint docs-repo token
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.DOCS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_APP_PRIVATE_KEY }}
+          owner: codercoco-studios
+          repositories: docs
+          permission-contents: write
+      - name: Trigger docs aggregation
+        run: gh api repos/codercoco-studios/docs/dispatches -f event_type=docs-updated
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
