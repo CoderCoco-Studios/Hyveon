@@ -32,21 +32,21 @@ only cost money — while someone is playing.
 
 ## Documentation
 
-The user docs live in [`mintlify/`](mintlify/) as MDX and are published on the CoderCoco Studios docs site under `/hyveon`. Preview them locally with `npx mint dev` from `mintlify/`. The legacy [Docusaurus site](https://codercoco-studios.github.io/Hyveon/) (source in `docs/`) is still built and is linked below. It is organised around three roles. Pick the one that matches what you need to do.
+The user docs are published on the [CoderCoco Studios docs site](https://coder-coco.mintlify.app/hyveon/) under `/hyveon`. Their source is MDX in [`mintlify/`](mintlify/); preview it locally with `npm run docs:preview` from the repo root (it runs `mint dev` with the site-level settings the parent site normally supplies), and run `npx mint broken-links` from `mintlify/` before committing. The legacy [Docusaurus site](https://codercoco-studios.github.io/Hyveon/) (source in `docs/`) is still built for now. Pick the guide that matches what you need to do.
 
 | Guide | You are… |
 |---|---|
-| [**Install**](https://codercoco-studios.github.io/Hyveon/install/) | Just want to download and run the packaged app. |
-| [**Setup guide**](https://codercoco-studios.github.io/Hyveon/setup/) | Going from a blank AWS account to a running Fargate task. |
-| [**User guide**](https://codercoco-studios.github.io/Hyveon/guides/user/) | Driving an already-provisioned deployment — the dashboard, Discord commands, day-to-day ops. |
-| [**Maintainer guide**](https://codercoco-studios.github.io/Hyveon/guides/maintainer/) | Working on this codebase. |
+| [**Install**](https://coder-coco.mintlify.app/hyveon/guides/install) | Just want to download and run the packaged app. |
+| [**Setup guide**](https://coder-coco.mintlify.app/hyveon/guides/setup) | Going from a blank AWS account to a running Fargate task. |
+| [**User guide**](https://coder-coco.mintlify.app/hyveon/guides/user-guide) | Driving an already-provisioned deployment — the dashboard, Discord commands, day-to-day ops. |
+| [**Maintainer guide**](https://coder-coco.mintlify.app/hyveon/contributing/maintainer-guide) | Working on this codebase. |
 
 Component deep-dives:
 
-- [**Architecture**](https://codercoco-studios.github.io/Hyveon/architecture/) — full diagram + `/server-start` sequence.
-- [**Infra program**](https://codercoco-studios.github.io/Hyveon/components/infra/) — the Pulumi Automation API program: every file, resource, and AWS service touched.
-- [**Management app**](https://codercoco-studios.github.io/Hyveon/components/management-app/) — Nest.js API, React dashboard, `@hyveon/shared`.
-- [**Lambdas**](https://codercoco-studios.github.io/Hyveon/components/lambdas/) — interactions, followup, update-dns, watchdog.
+- [**Architecture**](https://coder-coco.mintlify.app/hyveon/reference/architecture) — full diagram + `/server-start` sequence.
+- [**Infra program**](https://coder-coco.mintlify.app/hyveon/reference/infra-program) — the Pulumi Automation API program: every file, resource, and AWS service touched.
+- [**Management app**](https://coder-coco.mintlify.app/hyveon/reference/management-app) — Nest.js API, React dashboard, `@hyveon/shared`.
+- [**Lambdas**](https://coder-coco.mintlify.app/hyveon/reference/lambdas) — interactions, followup, update-dns, watchdog.
 
 ## Quick start
 
