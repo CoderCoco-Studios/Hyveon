@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths: ["mintlify/**"]
   workflow_dispatch:
+# The dispatch authenticates with the docs GitHub App's token, so the
+# workflow's own GITHUB_TOKEN needs no permissions.
+permissions: {}
 jobs:
   notify:
     runs-on: ubuntu-latest
