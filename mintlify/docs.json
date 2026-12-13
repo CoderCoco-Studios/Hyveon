@@ -1,0 +1,34 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "groups": [
+          { "group": "Getting started", "pages": ["index", "guides/overview", "guides/install", "guides/setup"] },
+          { "group": "Day to day", "pages": ["guides/user-guide"] }
+        ]
+      },
+      {
+        "tab": "App",
+        "groups": [
+          { "group": "Using the app", "pages": ["app/overview", "app/first-run-wizard"] },
+          { "group": "Screens", "pages": ["app/dashboard", "app/games", "app/infrastructure", "app/discord", "app/logs", "app/costs", "app/audit", "app/settings"] }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          { "group": "Architecture", "pages": ["reference/architecture"] },
+          { "group": "Components", "pages": ["reference/overview", "reference/infra-program", "reference/management-app", "reference/lambdas"] }
+        ]
+      },
+      {
+        "tab": "Contributing",
+        "groups": [
+          { "group": "Working on the code", "pages": ["contributing/maintainer-guide", "contributing/integration-tests"] }
+        ]
+      }
+    ]
+  }
+}

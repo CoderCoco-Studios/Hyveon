@@ -32,8 +32,7 @@ only cost money — while someone is playing.
 
 ## Documentation
 
-The [docs site](https://codercoco-studios.github.io/Hyveon/) is
-organised around three roles. Pick the one that matches what you need to do.
+The user docs live in [`mintlify/`](mintlify/) as MDX and are published on the CoderCoco Studios docs site under `/hyveon`. Preview them locally with `npx mint dev` from `mintlify/`. The legacy [Docusaurus site](https://codercoco-studios.github.io/Hyveon/) (source in `docs/`) is still built and is linked below. It is organised around three roles. Pick the one that matches what you need to do.
 
 | Guide | You are… |
 |---|---|

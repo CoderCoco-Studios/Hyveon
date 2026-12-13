@@ -1,0 +1,14 @@
+name: Notify docs site
+on:
+  push:
+    branches: [main]
+    paths: ["mintlify/**"]
+  workflow_dispatch:
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger docs aggregation
+        run: gh api repos/codercoco-studios/docs/dispatches -f event_type=docs-updated
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}

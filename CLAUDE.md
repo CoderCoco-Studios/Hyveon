@@ -20,6 +20,7 @@ working in an area rather than relying on a summary here.
 | Installing / distributing the packaged app | `docs/docs/install.md` |
 | Test harnesses, mock seams, fixtures, and the jsdom component/routed-page conventions | `docs/docs/components/integration-tests.md` |
 | Writing or updating anything under `docs/docs/**` | the `write-docs` skill (`.claude/skills/write-docs/`), which drafts through `docs-writer` and reviews through the three `docs-*` evaluator agents |
+| User-facing docs for the CoderCoco Studios Mintlify site | `mintlify/` — MDX pages with `title` and `description` frontmatter; `mintlify/docs.json` holds navigation only (the parent site owns theme, colors and branding) |
 | AWS IAM deploy policy (`HyveonDeployAll`) — single source of truth | `docs/docs/setup.md` |
 | Setup walkthrough / operator guides | `docs/docs/setup.md`, `docs/docs/guides/` |
 | Copilot review tuning | `.github/copilot-instructions.md` |
@@ -134,6 +135,7 @@ Then confirm documentation is current **in the same PR**:
   A behaviour change with no docs update is an incomplete PR. Use the `write-docs` skill —
   it maps the diff to the pages that own it and reviews the result through the `docs-*`
   evaluator agents, which is more reliable than hand-picking pages from memory.
+- **`mintlify/`** — user docs for the CoderCoco Studios site are MDX under `mintlify/`. Keep `mintlify/docs.json` limited to `navigation`, and run `npx mint broken-links` from `mintlify/` before committing (preview with `npx mint dev`).
 - **LID arrow** — if required behaviour changed, the change was cascaded down the arrow in the same PR: the owning LLD in `docs/intent/` is updated, its EARS lines in `<node>-specs.md` are added or edited and carry the right marker (`[x]` implemented, `[ ]` active gap, `[D]` deferred), the tests and code cite them with `@spec`, and the segment's doc in `docs/arrows/` still matches.
   Run `npm run lid:check` (`node bin/coherence-check.mjs --strict`) and confirm it exits 0.
   The check shells out to `grep` and exits 2 if it is missing, so `grep` must be on `PATH` (Git Bash or WSL on Windows).
