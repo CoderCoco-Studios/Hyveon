@@ -139,7 +139,7 @@ Two kinds of apply break a game that is running, because ECS sets a task's secur
 | Has outputs but no `gameSecurityGroupIds` (last applied before per-game groups) | Every deployed game | Players can lose the connection mid-session, and the game stays unreachable until it is restarted |
 | Has `gameSecurityGroupIds` | Games in that map that the configuration no longer declares | The apply retries the group deletion for up to 15 minutes, then fails part-way |
 
-A stack with no outputs has no games to check. If a game's status cannot be read, the gate logs a warning and proceeds, because a failed ECS read must not block an apply that repairs the stack. A game started after the check passes is not caught; the durable lock does not cover game starts.
+A stack with no outputs has no games to check. If a game's status cannot be read, the gate logs a warning and proceeds, because a failed ECS read must not block an apply that repairs the stack. A game started after the check passes is not caught; the durable lock does not cover game starts. If the first per-game apply fails part-way, the outputs can still lack `gameSecurityGroupIds` while the shared group is already empty; a game started then is unreachable until a later apply succeeds, which the partial-apply banner already directs the operator to do.
 
 ### Operator cancel
 

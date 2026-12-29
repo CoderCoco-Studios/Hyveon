@@ -198,7 +198,7 @@ describe('findWebPortCollisions', () => {
   });
 });
 
-// @spec GAME-PORT-016, GAME-PORT-017
+// @spec GAME-PORT-016
 describe('findPortVisibilityWarnings', () => {
   /** Another declared game using port 7777, `udp` and public (visibility unset) unless overridden. */
   const other = (name: string, visibility?: 'public' | 'internal', protocol = 'udp') => ({

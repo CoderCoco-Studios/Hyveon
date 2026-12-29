@@ -402,7 +402,7 @@ describe('AddGameWizard — submit failure paths', () => {
     expect(await screen.findByText(/Fix the highlighted fields on these steps: .*Identity.*Networking/)).toBeInTheDocument();
   });
 
-  // @spec GAME-IPC-007, GAME-PORT-018
+  // @spec GAME-IPC-007
   it('should tell the operator the existing games could not be loaded instead of silently checking against none', async () => {
     apiMock.games.mockRejectedValue(new Error('IPC unavailable'));
     await openWizard();

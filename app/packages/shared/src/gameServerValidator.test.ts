@@ -739,7 +739,7 @@ describe('validateGameServer', () => {
     });
   });
 
-  // @spec GAME-PORT-006, GAME-PORT-007
+  // @spec GAME-PORT-006
   describe('reserved https ports across the deployment', () => {
     it.each([
       { container: 443 as const, protocol: 'tcp' },

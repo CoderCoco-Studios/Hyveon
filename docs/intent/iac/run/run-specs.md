@@ -98,11 +98,15 @@ EARS requirements for prefix `IAC-RUN`, the run-lifecycle leaf described in `doc
 - [x] **IAC-RUN-GATE-008**: If the plan record carries a `configVersionId` and the configuration object's current head version differs from it, then the system shall refuse the apply with `StalePlanError` and direct the operator to re-plan.
 - [x] **IAC-RUN-GATE-009**: If the on-disk plan artifact is missing or its re-computed hash no longer equals the plan record's `planHash`, then the system shall refuse the apply with `PulumiPlanArtifactStaleError` before invoking the engine.
 - [x] **IAC-RUN-GATE-010**: If the engine version recorded on the plan differs from the currently resolved engine version, then the system shall refuse the apply with `PulumiEngineVersionMismatchError` naming both versions and direct the operator to re-plan.
-- [x] **IAC-RUN-GATE-011**: When an apply has passed gate steps 1 to 7, the system shall acquire the durable apply lock through `RunService.createRun` as the final and authoritative gate step, with no preceding "is the workspace free" observation relied on to order two applies.
+- [ ] **IAC-RUN-GATE-011**: When an apply has passed every other gate step, the system shall acquire the durable apply lock through `RunService.createRun` as the final and authoritative gate step, with no preceding "is the workspace free" observation relied on to order two applies.
 - [x] **IAC-RUN-GATE-012**: When two applies for the same approved plan are submitted close enough that both pass gate steps 1 to 7, the system shall let exactly one acquire the durable apply lock and refuse the other with `{ started: false, conflict: 'up', runLock }`.
 - [x] **IAC-RUN-GATE-013**: If, after an apply or destroy acquires the durable apply lock, the in-process workspace guard shows another operation or a stack initialization in flight, then the system shall release the just-acquired lock and refuse the submission. (observed: `PulumiService.ts:2129-2161`, `:2981-3001`)
 - [x] **IAC-RUN-GATE-014**: If an apply submission is refused by any gate step, then `iac.apply` shall resolve `{ started: false, error }` (plus `conflict`, `runLock` or `staleLock` where applicable) and the IaC page shall surface the error without streaming apply output.
 - [x] **IAC-RUN-GATE-015**: When an apply settles successfully, the IaC page shall show an "Apply complete" banner with a link to the dashboard.
+- [ ] **IAC-RUN-GATE-016**: If the deployed stack has outputs whose `gameSecurityGroupIds` is `null` and any deployed game is `starting` or `running`, then the system shall refuse the apply before acquiring the durable apply lock, with an error naming every such game and asking the operator to stop it and apply again.
+- [ ] **IAC-RUN-GATE-017**: If a game present in the deployed `gameSecurityGroupIds` is absent from the configuration being applied and is `starting` or `running`, then the system shall refuse the apply in the same way as IAC-RUN-GATE-016.
+- [ ] **IAC-RUN-GATE-018**: While the deployed `gameSecurityGroupIds` is a map, a running game that the configuration being applied still declares shall not block the apply.
+- [ ] **IAC-RUN-GATE-019**: If the stack has no outputs, or a game's status reads as `error`, then the running-game check shall not refuse the apply, and shall log a warning naming the game in the `error` case.
 
 ## Partial apply
 

@@ -25,7 +25,7 @@ describe('NetworkingStep', () => {
     expect(screen.getByText('No ports configured yet.')).toBeInTheDocument();
   });
 
-  // @spec GAME-PORT-016, GAME-PORT-017
+  // @spec GAME-PORT-016
   it('should show a visibility warning on its own row and describe the visibility select with it, without marking the row invalid', () => {
     render(
       <NetworkingStep

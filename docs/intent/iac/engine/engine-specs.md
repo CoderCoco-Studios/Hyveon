@@ -129,6 +129,7 @@ EARS requirements for prefix `IAC-ENGINE`, the leaf described in `docs/intent/ia
 - [x] **IAC-ENGINE-OUT-009**: `ConfigService.getRegion` shall return the store's `aws.region`, otherwise `AWS_DEFAULT_REGION`, otherwise `us-east-1`. (observed)
 - [x] **IAC-ENGINE-OUT-010**: `ConfigService.readEnvConfigCacheTtlMs` shall return `CONFIG_CACHE_TTL_MS` when it parses to a positive finite number, and otherwise return the 30 000 ms default, logging a warning for a set-but-invalid value. (observed)
 - [x] **IAC-ENGINE-OUT-011**: When `PulumiService` projects a stack's outputs into `StackOutputs`, it shall substitute each field's typed default for an output key the stack does not have, so a stack applied before `efsVolumeAccessPoints` existed reads that field as `{}` rather than failing. (observed: `PulumiService.ts:1029-1042`)
+- [ ] **IAC-ENGINE-OUT-012**: If the stack's outputs carry no `gameSecurityGroupIds`, then `PulumiService` shall project that field as `null`, never as an empty map, so readers can tell a stack last applied before per-game security groups from a stack with no games.
 
 ## Install region
 

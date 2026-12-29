@@ -151,7 +151,7 @@ export interface PortVisibilityWarning {
  */
 type VisibilityPort = Pick<GameServerPort, 'protocol' | 'visibility'> & { container: number | null };
 
-// @spec GAME-PORT-016, GAME-PORT-017
+// @spec GAME-PORT-016
 /**
  * Finds ports a game shares with another game at a different visibility. The security group is shared
  * and its rules union, so such a port is open to the internet for both games.

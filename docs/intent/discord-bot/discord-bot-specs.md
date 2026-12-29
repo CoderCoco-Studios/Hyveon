@@ -64,6 +64,8 @@ EARS requirements for prefix `DISCORD`, the Discord Bot leaf described in `docs/
 - [x] **DISCORD-RUN-014**: If the Discord webhook PATCH request itself rejects (network failure), then `patchInteractionOriginal` shall log and swallow the failure, as its TSDoc states. (observed; `patchOriginal.ts:9-11`)
 - [x] **DISCORD-RUN-015**: If Discord answers the webhook PATCH with a non-2xx status, then `patchInteractionOriginal` shall log the status and response body without throwing (`patchOriginal.ts:28-31`). (observed)
 - [x] **DISCORD-RUN-016**: If an upload from the desktop app holds the start lease when the followup Lambda handles `start`, then it shall reply `"An upload into {game} is in progress. Wait for it to finish or cancel it, then start the server."` and issue no `RunTask` (`RT-TASK-LAUNCH-017`; `HELPER-FB-042`).
+- [ ] **DISCORD-RUN-017**: When the followup Lambda starts a game server, the `RunTask` request shall carry both the `SECURITY_GROUP_ID` group and that game's entry from `GAME_SECURITY_GROUP_IDS`.
+- [ ] **DISCORD-RUN-018**: If `GAME_SECURITY_GROUP_IDS` is missing, malformed or has no entry for the game, then the followup Lambda shall issue no `RunTask`, log the reason, and reply that the game cannot start until an Apply is run in the Hyveon app.
 
 ## Pending interactions
 

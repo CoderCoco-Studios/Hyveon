@@ -105,7 +105,6 @@ describe('EditGameForm', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   });
 
-  // @spec GAME-PORT-018
   it.each(['IPC unavailable', ''])('should say that port visibility was not compared when loading the other games fails with "%s"', async (message) => {
     apiMock.games.mockRejectedValue(new Error(message));
     renderForm(<EditGameForm game={sampleGame()} />);

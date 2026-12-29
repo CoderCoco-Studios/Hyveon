@@ -79,7 +79,7 @@ export interface AddGameWizardProps {
 
 // @spec GAME-WIZ-001, GAME-WIZ-002, GAME-WIZ-003, GAME-WIZ-004, GAME-WIZ-005, GAME-WIZ-006, GAME-VALID-001, GAME-VALID-007
 // @spec GAME-VALID-009, GAME-ENV-001, GAME-ENV-008, GAME-HTTPS-013, GAME-DRAFT-009, GAME-IPC-007
-// @spec GAME-PORT-016, GAME-PORT-017, GAME-PORT-018
+// @spec GAME-PORT-016
 /**
  * "Add game" dialog, open from mount: walks the
  * operator through the six wizard steps, and owns the `games.create` submit

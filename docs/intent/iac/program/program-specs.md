@@ -37,18 +37,18 @@ EARS requirements for prefix `IAC-PROGRAM`, the leaf described in `docs/intent/i
 
 ## Security Groups
 
-- [x] **IAC-PROGRAM-SG-001**: The game-servers security group shall allow `0.0.0.0/0` ingress for each distinct `(port, protocol)` pair whose `visibility` is `public` or omitted across all games, deduplicated rather than per game (`securityGroups.ts:141-143`, `securityGroups.ts:166-184`, `securityGroups.ts:249-251`). (observed)
-- [x] **IAC-PROGRAM-SG-002**: Where at least one game port is declared `visibility: 'internal'`, the game-servers security group shall scope that port's ingress to the VPC CIDR block and shall look the CIDR up only in that case (`securityGroups.ts:258-264`). (observed)
-- [x] **IAC-PROGRAM-SG-003**: If a game port carries an unrecognised `visibility` value, then the game-servers security group shall grant it no ingress at all (`securityGroups.ts:141-143`, `securityGroups.ts:162-164`). (observed)
-- [x] **IAC-PROGRAM-SG-004**: When a game port declares protocol `icmp`, the game-servers security group shall represent it as an ICMP rule with `fromPort` set to the ICMP type and `toPort: -1` (`securityGroups.ts:221-222`). (observed)
-- [x] **IAC-PROGRAM-SG-005**: When at least one game has `https: true`, the game-servers security group shall allow `0.0.0.0/0` ingress on 443/tcp and 80/tcp (`securityGroups.ts:269-279`).
-- [x] **IAC-PROGRAM-SG-006**: When no game has `https: true`, the game-servers security group shall contain no 443/tcp or 80/tcp ingress (`securityGroups.ts:269`, `securityGroups.ts:197-199`).
-- [x] **IAC-PROGRAM-SG-007**: The game-servers security group shall not grant ingress on an HTTPS game's `webPort` over tcp, because `ingressPorts` drops a tcp entry equal to `webPort` (`shared/src/gameServerPorts.ts:101-107`, `securityGroups.ts:171`).
-- [x] **IAC-PROGRAM-SG-008**: When an HTTPS game declares additional `ports` entries, the game-servers security group shall ingress them like any other game's ports, honouring each entry's `visibility` (`securityGroups.ts:166-184`).
-- [x] **IAC-PROGRAM-SG-009**: The game-servers, file-manager and EFS security groups shall carry open egress, and the file-manager group shall declare an explicit empty ingress list so an apply revokes any legacy rule (`securityGroups.ts:316-348`). (observed)
+- [ ] **IAC-PROGRAM-SG-001**: Each game's security group shall allow `0.0.0.0/0` ingress for each of that game's ports whose `visibility` is `public` or omitted, and shall carry no ingress for another game's ports.
+- [ ] **IAC-PROGRAM-SG-002**: Where a game port is declared `visibility: 'internal'`, that game's security group shall scope the port's ingress to the VPC CIDR block, and the infrastructure program shall look the CIDR up only while some game declares such a port.
+- [ ] **IAC-PROGRAM-SG-003**: If a game port carries an unrecognised `visibility` value, then that game's security group shall grant it no ingress at all.
+- [ ] **IAC-PROGRAM-SG-004**: When a game port declares protocol `icmp`, that game's security group shall represent it as an ICMP rule with `fromPort` set to the ICMP type and `toPort: -1`.
+- [ ] **IAC-PROGRAM-SG-005**: Where a game has `https: true`, that game's security group shall allow `0.0.0.0/0` ingress on 443/tcp and 80/tcp.
+- [ ] **IAC-PROGRAM-SG-006**: Where a game does not have `https: true` and declares neither 443/tcp nor 80/tcp, its security group shall contain no ingress on them, whether or not another game has `https: true`.
+- [ ] **IAC-PROGRAM-SG-007**: An HTTPS game's security group shall grant no public or VPC-wide ingress on that game's `webPort` over tcp, even when a tcp `ports` entry equals it.
+- [ ] **IAC-PROGRAM-SG-008**: When an HTTPS game declares additional `ports` entries, its security group shall ingress them like any other game's ports, honouring each entry's `visibility`.
+- [ ] **IAC-PROGRAM-SG-009**: The game-servers, file-manager and EFS security groups shall carry open egress, and the game-servers and file-manager groups shall each declare an explicit empty ingress list so an apply revokes any rule an earlier version left on them.
 - [x] **IAC-PROGRAM-SG-010**: The EFS security group shall allow NFS 2049/tcp ingress from the game-servers and file-manager groups, and additionally from the efs-seeder group where one exists (`securityGroups.ts:377-406`). (observed)
 - [x] **IAC-PROGRAM-SG-011**: Where at least one game declares `file_seeds`, the infrastructure program shall declare an efs-seeder security group with no in-line egress and a standalone egress rule allowing only NFS 2049/tcp to the EFS group (`securityGroups.ts:356-372`, `securityGroups.ts:410-422`). (observed)
-- [x] **IAC-PROGRAM-SG-012**: Where at least one game declares a `healthCheck`, the infrastructure program shall declare a health-check security group with one standalone egress rule per distinct health-check port to the game-servers group, and the game-servers group shall admit each such port only from the health-check group (`securityGroups.ts:286-314`, `securityGroups.ts:430-446`). (observed)
+- [ ] **IAC-PROGRAM-SG-012**: Where at least one game declares a `healthCheck`, the infrastructure program shall declare a health-check security group with one standalone egress rule per distinct health-check port to the game-servers group, and each opted-in game's security group shall admit the health-check group on that game's health-check port only.
 - [x] **IAC-PROGRAM-SG-013**: Each infrastructure-program security group shall declare its rules either all in-line or all as standalone `SecurityGroupRule` resources, never both (`securityGroups.ts:19-38`). (observed)
 - [x] **IAC-PROGRAM-SG-014**: While at least one game declares `healthCheck.auth.secretArn`, the infrastructure program shall declare a Secrets Manager endpoint security group attached to the Secrets Manager interface VPC endpoint.
 - [x] **IAC-PROGRAM-SG-015**: The Secrets Manager endpoint security group shall admit ingress only on TCP 443 from `config.vpcCidr`.
@@ -57,6 +57,11 @@ EARS requirements for prefix `IAC-PROGRAM`, the leaf described in `docs/intent/i
 - [x] **IAC-PROGRAM-SG-018**: While no game declares `healthCheck.auth.secretArn`, the infrastructure program shall declare no Secrets Manager endpoint security group.
 - [x] **IAC-PROGRAM-SG-019**: While no game declares `healthCheck.auth.secretArn`, the health-check security group shall carry no TCP 443 egress rule.
 - [x] **IAC-PROGRAM-SG-020**: The Secrets Manager endpoint security group's TCP 443 ingress rule shall be a standalone `SecurityGroupRule` resource.
+- [ ] **IAC-PROGRAM-SG-021**: The infrastructure program shall declare exactly one security group per game in `DeploymentConfig.gameServers`, with the logical name `${projectName}-game-${game}-sg`, so no game name can collide with a stack-wide security group.
+- [ ] **IAC-PROGRAM-SG-022**: Where a game has no port, HTTPS or health-check ingress, its security group shall declare an explicit empty ingress list, so removing a game's last port revokes its rule.
+- [ ] **IAC-PROGRAM-SG-023**: The infrastructure program shall keep the game-servers security group's logical name, `namePrefix` and description equal to those of stacks deployed before per-game groups, so an apply updates the group in place instead of replacing it.
+- [ ] **IAC-PROGRAM-SG-024**: The infrastructure program shall declare no security-group rule on another group whose source or target is a game's own security group.
+- [ ] **IAC-PROGRAM-SG-025**: A game security group's description shall depend on nothing but the game name, so editing a game's configuration never replaces its group.
 
 ## IAM
 
@@ -135,7 +140,7 @@ EARS requirements for prefix `IAC-PROGRAM`, the leaf described in `docs/intent/i
 - [x] **IAC-PROGRAM-LAMBDA-005**: The watchdog Lambda shall be triggered by an EventBridge `rate(N minute|minutes)` schedule where N is `watchdogIntervalMinutes`, with the singular unit when N is 1 (`lambdas.ts:609-627`). (observed)
 - [x] **IAC-PROGRAM-LAMBDA-006**: The dns-updater Lambda shall be triggered by an EventBridge rule on `ECS Task State Change` events for this cluster with `lastStatus` `RUNNING` or `STOPPED`, the same path for HTTPS and non-HTTPS games (`lambdas.ts:677-703`).
 - [x] **IAC-PROGRAM-LAMBDA-007**: The update-dns and watchdog Lambda wiring shall carry no `ALB_TARGET_GROUPS` or `HTTPS_GAMES` environment variable (`lambdas.ts:587-598`, `lambdas.ts:657-668`).
-- [x] **IAC-PROGRAM-LAMBDA-008**: The followup Lambda environment shall carry `TABLE_NAME`, `ECS_CLUSTER`, comma-joined public `SUBNET_IDS`, the game-servers `SECURITY_GROUP_ID`, `DOMAIN_NAME`, `GAME_NAMES`, `CONNECT_MESSAGES` and `GAME_PORTS` (`lambdas.ts:441-452`). (observed)
+- [ ] **IAC-PROGRAM-LAMBDA-008**: The followup Lambda environment shall carry `TABLE_NAME`, `ECS_CLUSTER`, comma-joined public `SUBNET_IDS`, the game-servers `SECURITY_GROUP_ID`, `GAME_SECURITY_GROUP_IDS` (JSON, game name to that game's security group id), `DOMAIN_NAME`, `GAME_NAMES`, `CONNECT_MESSAGES` and `GAME_PORTS` (`lambdas.ts:441-452`). (observed)
 - [x] **IAC-PROGRAM-LAMBDA-009**: The watchdog Lambda environment shall carry `ECS_CLUSTER`, `GAME_NAMES`, `IDLE_CHECKS`, `MIN_BYTES_PER_SECOND`, `CHECK_WINDOW_MINUTES`, `HEALTH_CHECKS` and `HEALTH_CHECK_FUNCTION_NAME`, the last empty when no health-check function exists.
 - [x] **IAC-PROGRAM-LAMBDA-010**: The dns-updater Lambda environment shall carry `HOSTED_ZONE_ID`, `DOMAIN_NAME`, `GAME_NAMES`, `DNS_TTL`, `TABLE_NAME`, `CONNECT_MESSAGES` and `GAME_PORTS` (`lambdas.ts:657-668`). (observed)
 - [x] **IAC-PROGRAM-LAMBDA-011**: Where the health-check Lambda exists, its environment shall carry `AWS_REGION_` and `VPC_CIDR` (the deployment's `vpcCidr`) as its only variables.
@@ -188,6 +193,7 @@ EARS requirements for prefix `IAC-PROGRAM`, the leaf described in `docs/intent/i
 - [x] **IAC-PROGRAM-OUT-006**: If a game has no volumes or no matching access point when outputs are built, then the infrastructure program shall fail naming the game (`program.ts:478-494`). (observed)
 - [x] **IAC-PROGRAM-OUT-007**: Where a game declares more than one volume, the stack outputs shall expose every volume's access point as `efsVolumeAccessPoints` (game name to volume name to access point id), while `efsAccessPoints` keeps only each game's first volume. (observed: `program.ts:477-494,510-511`, `shared/src/stackOutputs.ts:79-83`; was a gap at `2822efd1`)
 - [x] **IAC-PROGRAM-OUT-008**: When the app needs deployed infrastructure identifiers, it shall read them from the stack's outputs rather than a state file, and a stack with no outputs or an unreadable backend shall resolve to "not deployed yet" without throwing (implemented by `iac/engine`, `PulumiService.ts:968-1016`).
+- [ ] **IAC-PROGRAM-OUT-009**: The infrastructure program shall return `gameSecurityGroupIds`, mapping every game in the applied configuration to its own security group id, and shall keep `securityGroupId` as the game-servers group id.
 
 ## EFS Seeding During Apply
 
