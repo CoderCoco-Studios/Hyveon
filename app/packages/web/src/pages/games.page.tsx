@@ -72,6 +72,8 @@ export function GamesPage() {
   const headerButtonRef = useRef<HTMLButtonElement>(null);
   /** The "Add game" button that opened the wizard; `null` after Resume, which unmounts with its banner. */
   const openerRef = useRef<HTMLButtonElement | null>(null);
+  /** Bumped by every Add game, Resume, Discard and close, so a slow draft read can tell that a later action replaced it. */
+  const latestActionRef = useRef(0);
 
   // Mount-only effect — `loading` starts `true` and `error` starts `null`, so
   // the previous `setLoading(true)` / `setError(null)` preamble was a no-op.
@@ -105,6 +107,7 @@ export function GamesPage() {
 
   /** Discards the saved draft and hides the banner, without opening the wizard. */
   async function handleDiscardDraft() {
+    latestActionRef.current += 1;
     try {
       await api.clearGameDraft();
       setDraft(null);
@@ -113,16 +116,29 @@ export function GamesPage() {
     }
   }
 
+  /**
+   * Re-reads the saved draft into state.
+   *
+   * @returns `false`, leaving state alone, when a later action replaced this one during the read.
+   */
+  async function refreshDraft(): Promise<boolean> {
+    latestActionRef.current += 1;
+    const action = latestActionRef.current;
+    const saved = await readDraft();
+    if (action !== latestActionRef.current) return false;
+    setDraft(saved);
+    return true;
+  }
+
   /** Opens the wizard on the saved draft if there is one, otherwise blank. */
   async function handleAddGame(opener: HTMLButtonElement) {
     openerRef.current = opener;
-    const saved = await readDraft();
-    setDraft(saved);
-    setWizardOpen(true);
+    if (await refreshDraft()) setWizardOpen(true);
   }
 
   /** Opens the wizard on the draft the banner shows. */
   function handleResume() {
+    latestActionRef.current += 1;
     openerRef.current = null;
     setWizardOpen(true);
   }
@@ -136,7 +152,9 @@ export function GamesPage() {
   /** Unmounts the closed wizard and refreshes the banner from what the wizard just saved or cleared. */
   async function handleWizardClose() {
     setWizardOpen(false);
-    setDraft(await readDraft());
+    // Hides the banner until the re-read lands, so Resume can't reopen the copy from before these edits.
+    setDraft(null);
+    await refreshDraft();
   }
 
   const renderAddGameButton = (ref?: Ref<HTMLButtonElement>) => (

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 
 const apiMock = vi.hoisted(() => ({
@@ -445,6 +445,25 @@ describe('GamesPage', () => {
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add game' })).toHaveFocus());
+  });
+
+  it('should keep the wizard closed when a superseded "Add game" draft read finishes late', async () => {
+    const saved = { draft: sampleDraft, stepIndex: 0, savedAt: '2026-08-09T00:00:00.000Z' };
+    apiMock.getGameDraft.mockResolvedValue(saved);
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    const resume = await screen.findByRole('button', { name: 'Resume' });
+    let finishRead: (value: typeof saved) => void = () => {};
+    apiMock.getGameDraft.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
+    await user.click(screen.getByRole('button', { name: 'Add game' }));
+    await user.click(resume);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await screen.findByRole('button', { name: 'Resume' });
+
+    await act(async () => finishRead(saved));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('should move focus to "Add game" when a wizard opened from Resume closes', async () => {
