@@ -11,9 +11,9 @@ your OS from the project's
 
 | Platform | Artifact |
 |---|---|
-| Windows | `Hyveon Setup *.exe` |
-| macOS | `Hyveon-*.dmg` (download and run this one — the `.zip` published alongside it is the auto-update feed asset, not a separate installer) |
-| Linux | `Hyveon-*.AppImage` |
+| Windows | `Hyveon-Setup.exe` |
+| macOS | `Hyveon-arm64.dmg` (download and run this one — the `.zip` published alongside it is the auto-update feed asset, not a separate installer) |
+| Linux | `Hyveon.AppImage` |
 
 ## Why you'll see an "unsigned" warning
 
@@ -43,7 +43,7 @@ first launch:
 
 ## Windows — SmartScreen "More info → Run anyway"
 
-1. Run the downloaded `Hyveon Setup *.exe`.
+1. Run the downloaded `Hyveon-Setup.exe`.
 2. Windows SmartScreen will show **"Windows protected your PC"**. This is
    expected for an installer without a Windows signing certificate.
 3. Click **"More info"**, then click the **"Run anyway"** button that appears.
@@ -55,8 +55,8 @@ AppImages aren't signed the way `.exe`/`.dmg` installers are, but Linux still
 requires the executable bit to be set before it'll run:
 
 ```bash
-chmod +x Hyveon-*.AppImage
-./Hyveon-*.AppImage
+chmod +x Hyveon.AppImage
+./Hyveon.AppImage
 ```
 
 ## What's next

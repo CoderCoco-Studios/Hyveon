@@ -253,8 +253,16 @@ win:
   target:
     - nsis
 
+# Installer names omit the version (the release tag in the URL carries it) and
+# avoid spaces: GitHub stores a space as `.` while electron-builder writes `-`
+# into latest.yml, so a name with spaces 404s in the updater.
+# @spec APP-UPDATE-PKG-009
+nsis:
+  artifactName: ${productName}-Setup.${ext}
+
 mac:
   icon: build/icon.icns
+  artifactName: ${productName}-${arch}.${ext}
   hardenedRuntime: false
   target:
     - dmg
@@ -268,5 +276,6 @@ mac:
 
 linux:
   icon: build/icon.png
+  artifactName: ${productName}.${ext}
   target:
     - AppImage

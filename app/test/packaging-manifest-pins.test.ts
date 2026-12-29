@@ -99,6 +99,23 @@ describe('packaging manifest pins', () => {
     expect(PULUMI_ENGINE_VERSION).toBe(root.dependencies?.['@pulumi/pulumi']);
   });
 
+  // @spec APP-UPDATE-PKG-009
+  it('should name every installer without a version or a character GitHub rewrites', () => {
+    const yml = readFileSync(`${repoRoot}electron-builder.yml`, 'utf8');
+    const names = Object.fromEntries(
+      ['nsis', 'mac', 'linux'].map((section) => {
+        const block = new RegExp(`^${section}:\\n((?:(?: {2}.*)?\\n)+)`, 'm').exec(yml)?.[1] ?? '';
+        return [section, /^ {2}artifactName: (.+)$/m.exec(block)?.[1]];
+      }),
+    );
+
+    expect(names).toEqual({
+      nsis: '${productName}-Setup.${ext}',
+      mac: '${productName}-${arch}.${ext}',
+      linux: '${productName}.${ext}',
+    });
+  });
+
   // @spec APP-UPDATE-PKG-004
   it('should keep electron-builder.yml publish owner/repo equal to the shared RELEASE_REPO', () => {
     const yml = readFileSync(`${repoRoot}electron-builder.yml`, 'utf8');
