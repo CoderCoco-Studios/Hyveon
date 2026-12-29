@@ -83,7 +83,7 @@ export interface EfsResources {
    * One certificate-storage access point per `https: true` game, keyed by
    * game name. Absent for a game with
    * `https` omitted or `false` — same `undefined ≡ false` contract as
-   * `securityGroups.ts`'s `hasHttpsGame`.
+   * `GameServerConfig.https`.
    */
   caddyDataAccessPoints: Record<string, aws.efs.AccessPoint>;
 }
@@ -111,7 +111,7 @@ export interface DefineEfsArgs {
 /**
  * Filters a game-server map down to `[game, config]` entries with
  * `https: true`. Follows the same `undefined ≡ false` contract as
- * `securityGroups.ts`'s `hasHttpsGame` (`config.https === true` excludes
+ * `GameServerConfig.https` (`config.https === true` excludes
  * both `false` and `undefined`).
  *
  * @param gameServers - The configured game-server map to filter.

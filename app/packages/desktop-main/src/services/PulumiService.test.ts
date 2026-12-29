@@ -149,6 +149,7 @@ const FULL_OUTPUT_MAP: OutputMap = {
   ecsClusterArn: out('arn:aws:ecs:us-west-2:123:cluster/game-cluster'),
   subnetIds: out(['subnet-a', 'subnet-b']),
   securityGroupId: out('sg-game'),
+  gameSecurityGroupIds: out({ minecraft: 'sg-minecraft' }),
   fileManagerSecurityGroupId: out('sg-files'),
   efsFileSystemId: out('fs-1'),
   efsAccessPoints: out({ minecraft: 'fsap-1' }),
@@ -241,6 +242,7 @@ describe('PulumiService.getStackOutputs', () => {
       ecsClusterArn: 'arn:aws:ecs:us-west-2:123:cluster/game-cluster',
       subnetIds: ['subnet-a', 'subnet-b'],
       securityGroupId: 'sg-game',
+      gameSecurityGroupIds: { minecraft: 'sg-minecraft' },
       fileManagerSecurityGroupId: 'sg-files',
       efsFileSystemId: 'fs-1',
       efsAccessPoints: { minecraft: 'fsap-1' },
@@ -276,6 +278,15 @@ describe('PulumiService.getStackOutputs', () => {
       appliedGameServers: null,
       gameNames: ['minecraft'],
     });
+  });
+
+  // @spec IAC-ENGINE-OUT-012
+  it('should project absent gameSecurityGroupIds as null, and an empty map as an empty map', async () => {
+    const absent = makeService(makeWorkspace({ gameNames: out(['minecraft']) }), makeStore(FULLY_CONFIGURED));
+    const empty = makeService(makeWorkspace({ gameSecurityGroupIds: out({}) }), makeStore(FULLY_CONFIGURED));
+
+    await expect(absent.getStackOutputs()).resolves.toMatchObject({ gameSecurityGroupIds: null });
+    await expect(empty.getStackOutputs()).resolves.toMatchObject({ gameSecurityGroupIds: {} });
   });
 
   // @spec IAC-ENGINE-OUT-011

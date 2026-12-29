@@ -7,12 +7,12 @@ prefix: RT-TASK
 
 ## Context and Design Philosophy
 
-Hyveon only pays for a game server while it runs. This leaf is the part of the runtime that makes that true from the operator's side: a Start click becomes one ECS `RunTask` against the game's `{game}-server` task definition, a Stop click becomes one `StopTask`, and nothing keeps a task alive in between (`app/packages/cloud-aws/src/AwsCloudProvider.ts:437-522`). Because a Fargate task gets a fresh public IP every launch, the leaf also owns keeping `{game}.{domain}` pointed at whatever task is running, through the update-dns Lambda reacting to ECS task-state events (`app/packages/lambda/update-dns/src/handler.ts:251-268`). Finally it surfaces the result on the dashboard: a polled status per game and a cost estimate computed from task-definition CPU/memory, never from billed data.
+Hyveon only pays for a game server while it runs. This leaf is the part of the runtime that makes that true from the operator's side: a Start click becomes one ECS `RunTask` against the game's `{game}-server` task definition, a Stop click becomes one `StopTask`, and nothing keeps a task alive in between (`app/packages/cloud-aws/src/AwsCloudProvider.ts:454-539`). Because a Fargate task gets a fresh public IP every launch, the leaf also owns keeping `{game}.{domain}` pointed at whatever task is running, through the update-dns Lambda reacting to ECS task-state events (`app/packages/lambda/update-dns/src/handler.ts:251-268`). Finally it surfaces the result on the dashboard: a polled status per game and a cost estimate computed from task-definition CPU/memory, never from billed data.
 
 What it owns:
 
-- The `CloudProvider` contract for workloads (`app/packages/shared/src/cloud.ts:50-56`) and its AWS implementation: start, stop, status, log streaming and cost estimate (`AwsCloudProvider.ts:437-665`).
-- The Nest facade `EcsService` that maps provider results onto the app's `GameStatus`/`StartResult` shapes (`app/packages/desktop-main/src/services/EcsService.ts:295-356`), plus raw ECS helpers it exposes to other leaves.
+- The `CloudProvider` contract for workloads (`app/packages/shared/src/cloud.ts:50-56`) and its AWS implementation: start, stop, status, log streaming and cost estimate (`AwsCloudProvider.ts:454-620`).
+- The Nest facade `EcsService` that maps provider results onto the app's `GameStatus`/`StartResult` shapes (`app/packages/desktop-main/src/services/EcsService.ts:296-357`), plus raw ECS helpers it exposes to other leaves.
 - The update-dns Lambda: UPSERT on `RUNNING`, DELETE on `STOPPED`, and the RUNNING-side Discord follow-up PATCH.
 - The shared ENI helpers `getTaskEniId`, `getTaskPrivateIp`, `resolveEniPublicIp` (`app/packages/shared/src/aws/ecsTask.ts:53-107`).
 - The `costs.estimate` channel and `CostService` arithmetic (`app/packages/desktop-main/src/controllers/costs.controller.ts:28-48`, `app/packages/desktop-main/src/services/CostService.ts:31-42`).
@@ -21,25 +21,25 @@ What it owns:
 What it deliberately does not own:
 
 - **The IPC channels for games.** `games.status`, `games.getStatus`, `games.start`, `games.stop` are declared in `GamesController` (`app/packages/desktop-main/src/controllers/games.controller.ts:71-122`), owned by `game-server`; they are thin calls into `EcsService`.
-- **Provisioning.** The `{game}-server` task definitions, the dns-updater function, its env vars and the EventBridge rule are `iac/program` resources (`app/packages/infra/src/ecs.ts`, `app/packages/infra/src/lambdas.ts:625-696`).
+- **Provisioning.** The `{game}-server` task definitions, the dns-updater function, its env vars and the EventBridge rule are `iac/program` resources (`app/packages/infra/src/ecs.ts`, `app/packages/infra/src/lambdas.ts:634-705`).
 - **Stack outputs and region.** `ConfigService.getStackOutputs()`/`getRegion()` belong to `iac/engine`; this leaf only reads them.
-- **The Discord start path.** `/server-start` issues its own `RunTask` from the followup Lambda (`app/packages/lambda/followup/src/handler.ts:117-147`) and writes the `PENDING#{taskArn}` row; both are `discord-bot`. This leaf only consumes that row on RUNNING.
+- **The Discord start path.** `/server-start` issues its own `RunTask` from the followup Lambda (`app/packages/lambda/followup/src/handler.ts:120-151`) and writes the `PENDING#{taskArn}` row; both are `discord-bot`. This leaf only consumes that row on RUNNING.
 - **Idle shutdown.** The watchdog (`game-runtime/watchdog`) stops tasks; DNS cleanup then flows through this leaf's STOPPED path.
 - **The wizard's live estimate.** The Resources step renders `estimateFargateHourlyCost` (`app/packages/shared/src/gameServerValidator.ts`), which is `game-server`'s; this leaf's `CostService` calls the same pricing function.
 
 CLAUDE.md invariants that live here:
 
-- **No persistent ECS Service.** Holds: the only launch is `RunTaskCommand` with `count: 1` (`AwsCloudProvider.ts:466-477`); the class doc restates it (`EcsService.ts:175-177`).
-- **DNS records are Lambda-managed.** Holds: `stopWorkload` does no DNS work and defers to the STOPPED event (`AwsCloudProvider.ts:495-496`); the Lambda owns UPSERT/DELETE.
+- **No persistent ECS Service.** Holds: the only launch is `RunTaskCommand` with `count: 1` (`AwsCloudProvider.ts:483-494`); the class doc restates it (`EcsService.ts:176-178`).
+- **DNS records are Lambda-managed.** Holds: `stopWorkload` does no DNS work and defers to the STOPPED event (`AwsCloudProvider.ts:512-513`); the Lambda owns UPSERT/DELETE.
 - **TLS terminates in-task; no ALB.** Holds: update-dns has one path for every game, HTTPS or not, as the in-task TLS invariant requires: an HTTPS game needs no load balancer registration or separate DNS step.
-- **Lambda env vars use `AWS_REGION_`.** Holds: `region()` reads `AWS_REGION_` first (`update-dns/src/handler.ts:51-59`) and the infra program sets it (`lambdas.ts:646`).
+- **Lambda env vars use `AWS_REGION_`.** Holds: `region()` reads `AWS_REGION_` first (`update-dns/src/handler.ts:51-59`) and the infra program sets it (`lambdas.ts:655`).
 - **`@hyveon/shared` stays free of SDK imports.** Holds for this leaf's shared code: `ecsTask.ts` uses hand-rolled structural types and a caller-supplied describe callback (`ecsTask.ts:1-16,68-107`).
 
 ## Start, Stop and Status
 
 ### Desktop call chain
 
-The renderer calls `api.start(game)` / `api.stop(game)`; `GamesController` forwards to `EcsService.start`/`stop`, which call the injected `CLOUD_PROVIDER` (`EcsService.ts:316-356`). The provider is built once from `buildProviderConfig`, which returns `null` until stack outputs exist and otherwise takes the region from `ConfigService.getRegion()` (the install's one region, never `outputs.awsRegion`) and fills credentials, cluster, subnets, security group and domain from those outputs (`EcsService.ts:64-81,104-106`).
+The renderer calls `api.start(game)` / `api.stop(game)`; `GamesController` forwards to `EcsService.start`/`stop`, which call the injected `CLOUD_PROVIDER` (`EcsService.ts:317-357`). The provider is built once from `buildProviderConfig`, which returns `null` until stack outputs exist and otherwise takes the region from `ConfigService.getRegion()` (the install's one region, never `outputs.awsRegion`) and fills credentials, cluster, subnets, security group and domain from those outputs (`EcsService.ts:64-82,105-107`).
 
 `startWorkload` runs inside `withGameLock(game)`, a promise chain keyed by game that serialises start/stop for one game within the process while leaving different games concurrent. Inside the lock it calls `startWithLease` (`shared/src/aws/startLease.ts`), the same helper the followup Lambda's `runStart` uses, so a desktop Start and a Discord `/server-start` are serialised across processes. The same row is held, as holder `upload`, by a file-browser or folder upload into the game's volumes (`HELPER-FB-042`); the helper reads the holder returned on a failed condition so the refusal names an upload (`RT-TASK-LAUNCH-017`). The helper takes a start lease by a conditional put of `LAUNCH#{game}` / `LOCK` with an `expiresAt` 120 seconds out into the Discord single-table, accepted only when no row exists or the existing `expiresAt` has passed (`attribute_not_exists(pk) OR expiresAt < :now`). A held lease refuses with `WorkloadGuardError("A start for {game} is already in progress.")` (Discord shows the same text after the failure marker). With the lease held it re-checks for a non-stopped task with `ListTasks(family, desiredStatus: RUNNING)` plus `DescribeTasks` through a strict variant that propagates SDK errors, refuses with `WorkloadGuardError("{game} is already running.")` if one exists, then sends `RunTask` with `FARGATE`, the stack's subnets, the game's security groups (below), `assignPublicIp: ENABLED`, `propagateTags: 'TASK_DEFINITION'`, and the lease id as `clientToken`. An empty `tasks` array becomes `WorkloadLaunchError("Failed to start {game}: {reason}")`. The lease is left to expire after a successful launch and released (an unconditional put of an already-expired row, so no `DeleteItem` grant) only when the pre-check refuses or the launch fails. A DynamoDB or pre-check error fails the start closed without calling `RunTask`. `ListTasks` is eventually consistent, so the lease, not the read, is what prevents duplicate starts. The table name comes from the `TABLE_NAME` env var in the Lambda and from `outputs.discordTableName` through `buildProviderConfig` on the desktop; a stack without it refuses the Start with an "out of date" guard error. The lease is not watchdog state (that lives in ECS task tags); it is a short-lived row beside the Discord pending rows and relies on the table's existing `expiresAt` TTL.
 
@@ -47,13 +47,13 @@ Both launch paths attach two security groups: the shared one and the game's own,
 
 `stopWorkload` mirrors it: lock, find the task, refuse with `"{game} is not currently running."` if none, `StopTask` with reason `Stopped via management app` (`:462-484`).
 
-`EcsService` turns these into `StartResult` (declared once in `@hyveon/shared`, with `GameStatus`, `GameEstimate` and `CostEstimates`; the preload bridge and the renderer re-export them): success messages `"{game} is starting. It may take 2–5 minutes."` and `"{game} is stopping."`; on failure `describeError` returns the guard/launch message unprefixed and `String(err)` for everything else (`EcsService.ts:122-125,321-332,347-354`). Guard refusals log at `warn`, other errors at `error`, and every `EcsService` log carries the normalised message (`errMessage`) rather than the raw error object (`:327-331,349-353`). The provider's comments call these message strings part of the UI contract (`AwsCloudProvider.ts:429-430,494-495`).
+`EcsService` turns these into `StartResult` (declared once in `@hyveon/shared`, with `GameStatus`, `GameEstimate` and `CostEstimates`; the preload bridge and the renderer re-export them): success messages `"{game} is starting. It may take 2–5 minutes."` and `"{game} is stopping."`; on failure `describeError` returns the guard/launch message unprefixed and `String(err)` for everything else (`EcsService.ts:123-126,322-333,348-355`). Guard refusals log at `warn`, other errors at `error`, and every `EcsService` log carries the normalised message (`errMessage`) rather than the raw error object (`:328-332,349-353`). The provider's comments call these message strings part of the UI contract (`AwsCloudProvider.ts:446-447,511-512`).
 
 ### Status states
 
-`getWorkloadStatus` returns a `WorkloadStatus` (`shared/src/cloud.ts:16-23`), which `EcsService.getStatus` maps to `GameStatus` by renaming `workloadId` to `taskArn` (`EcsService.ts:295-306`).
+`getWorkloadStatus` returns a `WorkloadStatus` (`shared/src/cloud.ts:16-23`), which `EcsService.getStatus` maps to `GameStatus` by renaming `workloadId` to `taskArn` (`EcsService.ts:296-307`).
 
-| State | Condition (`AwsCloudProvider.ts:543-568`) | Extra fields |
+| State | Condition (`AwsCloudProvider.ts:560-585`) | Extra fields |
 |---|---|---|
 | `not_deployed` | `getConfig()` returns null (no stack outputs) | `message: "Run Apply on the IaC page first."` |
 | `running` | a non-stopped task with `lastStatus === 'RUNNING'` | `workloadId`, `publicIp` if the ENI resolves, `hostname = {game}.{domain}` if a domain is set |
@@ -61,9 +61,9 @@ Both launch paths attach two security groups: the shared one and the game's own,
 | `stopped` | no non-stopped task found | none |
 | `error` | anything thrown, including config resolution | `message: String(err)` |
 
-Two behaviours follow from this table. First, `running` reflects the ECS task status only; it does not wait for the update-dns UPSERT, so the card can show a hostname a few seconds before the record exists [inferred from the independent paths at `AwsCloudProvider.ts:551-561` and `update-dns/src/handler.ts:224-231`]. Second, `findRunningTask` and `getPublicIp` swallow their errors and return `null` (`AwsCloudProvider.ts:372-375,416-419`), so a `ListTasks` failure reads as `stopped` and an EC2 failure as "running, no IP"; the injected logger is the only trace (`EcsService.ts:92-94`). The try around `getConfig()` exists so one game's credential failure does not reject the whole `games.status` `Promise.all` (`AwsCloudProvider.ts:544-546`, `games.controller.ts:71-78`).
+Two behaviours follow from this table. First, `running` reflects the ECS task status only; it does not wait for the update-dns UPSERT, so the card can show a hostname a few seconds before the record exists [inferred from the independent paths at `AwsCloudProvider.ts:568-578` and `update-dns/src/handler.ts:224-231`]. Second, `findRunningTask` and `getPublicIp` swallow their errors and return `null` (`AwsCloudProvider.ts:389-391,433-436`), so a `ListTasks` failure reads as `stopped` and an EC2 failure as "running, no IP"; the injected logger is the only trace (`EcsService.ts:93-95`). The try around `getConfig()` exists so one game's credential failure does not reject the whole `games.status` `Promise.all` (`AwsCloudProvider.ts:561-563`, `games.controller.ts:71-78`).
 
-The Discord followup Lambda repeats this status assembly and the find-running-task query in its own module (`followup/src/handler.ts:79-115`) and builds an identical `RunTask` request (`:127-138`), so three code paths (provider, followup status, followup start) share no implementation.
+The Discord followup Lambda repeats this status assembly and the find-running-task query in its own module (`followup/src/handler.ts:79-118`) and builds an identical `RunTask` request (`:130-141`), so three code paths (provider, followup status, followup start) share no implementation.
 
 ### Region
 
@@ -79,9 +79,9 @@ Every ECS call this leaf makes in the desktop app resolves its region through `C
 
 ### Trigger and configuration
 
-The EventBridge rule `${projectName}-task-state-change` matches `aws.ecs` / `ECS Task State Change` filtered to this cluster's ARN and `lastStatus` in `RUNNING`, `STOPPED` (`lambdas.ts:660-675`). The function has a 60 s timeout and default memory (`lambdas.ts:626-639`).
+The EventBridge rule `${projectName}-task-state-change` matches `aws.ecs` / `ECS Task State Change` filtered to this cluster's ARN and `lastStatus` in `RUNNING`, `STOPPED` (`lambdas.ts:669-684`). The function has a 60 s timeout and default memory (`lambdas.ts:635-648`).
 
-| Env var | Source (`lambdas.ts:641-650`) | Use in handler |
+| Env var | Source (`lambdas.ts:650-659`) | Use in handler |
 |---|---|---|
 | `HOSTED_ZONE_ID` | hosted-zone lookup | target zone (`handler.ts:37`) |
 | `DOMAIN_NAME` | hosted-zone name, trailing dot stripped | record name `{game}.{DOMAIN_NAME}` (`:38,265`) |
@@ -125,20 +125,20 @@ The dashboard derives its KPI tiles from the same estimate: "Current run rate" s
 
 | Decision | Chosen | Alternatives Considered | Rationale |
 |---|---|---|---|
-| How a game runs | One-off `RunTask` per Start, `StopTask` per Stop | Persistent ECS Service scaled 0/1 | Cost model: a long-running Service "destroys the cost model" (CLAUDE.md; `EcsService.ts:171-177`). |
+| How a game runs | One-off `RunTask` per Start, `StopTask` per Stop | Persistent ECS Service scaled 0/1 | Cost model: a long-running Service "destroys the cost model" (CLAUDE.md; `EcsService.ts:172-178`). |
 | Game missing from the security-group map | Refuse the start | Launch with the shared group alone | A server nobody can reach still bills, and its status reads as running, so nothing points the operator at the cause. |
 | Who owns DNS records | update-dns Lambda on ECS state-change events | Pulumi-managed per-game records; desktop app writes DNS on start | Records follow ephemeral task IPs "without fighting state" (`update-dns/src/handler.ts:242-246`); the desktop path cannot see watchdog or Discord starts [inferred]. |
 | HTTPS games and DNS | Same A-record path as every game | ALB with target registration | TLS terminates in-task via a Caddy sidecar, so there is no ALB, target group or ACM certificate to register against; the same A-record lifecycle serves every game. |
-| DNS cleanup ordering | Delete on STOPPED event, never in `stopWorkload` | App or watchdog deletes before `StopTask` | Deleting first would orphan a running task if `StopTask` failed (watchdog header, cited in `docs/intent/game-runtime/watchdog/watchdog-design.md`); `AwsCloudProvider.ts:495-496`. |
+| DNS cleanup ordering | Delete on STOPPED event, never in `stopWorkload` | App or watchdog deletes before `StopTask` | Deleting first would orphan a running task if `StopTask` failed (watchdog header, cited in `docs/intent/game-runtime/watchdog/watchdog-design.md`); `AwsCloudProvider.ts:512-513`. |
 | Duplicate-start prevention | DynamoDB start lease (`LAUNCH#{game}` / `LOCK`, 120 s TTL, conditional put) taken by both launch paths through one shared helper, a strict fail-closed `ListTasks` re-check, and the lease id as the ECS `clientToken`; the in-process `withGameLock` stays as the same-process queue | ECS `startedBy` token alone; in-process lock plus `ListTasks` only | `ListTasks` is eventually consistent, and the in-process lock cannot span the desktop and the Lambda. The lease reuses the Discord table, its `expiresAt` TTL, and the followup role's existing `PutItem`; release writes an expired row so no `DeleteItem` is needed. Scope is Start against Start only. After a successful launch the lease is kept for its TTL, so a Stop followed by a Start inside 120 s is refused as in progress until it expires. Expiry compares each caller's clock, so skew of a few seconds is tolerated. |
-| Cloud abstraction | `CloudProvider` interface in `@hyveon/shared`, AWS impl in `@hyveon/cloud-aws`, `EcsService` as adapter | Calling the ECS SDK directly from `EcsService` | Interface excludes SDK shapes so providers are swappable (`shared/src/cloud.ts:45-49`; `EcsService.ts:179-186`). |
+| Cloud abstraction | `CloudProvider` interface in `@hyveon/shared`, AWS impl in `@hyveon/cloud-aws`, `EcsService` as adapter | Calling the ECS SDK directly from `EcsService` | Interface excludes SDK shapes so providers are swappable (`shared/src/cloud.ts:45-49`; `EcsService.ts:180-187`). |
 | Public IP lookup | ENI from task attachments, then `DescribeNetworkInterfaces`, via a shared callback helper | Each caller re-implements; `shared` imports the EC2 SDK | Keeps `shared` free of SDK dependencies and lets each caller choose error handling (`ecsTask.ts:1-16,82-100`). |
 | ENI-lag handling in update-dns | 5 attempts, 3 s apart, then give up | Longer backoff; re-queue the event | ENI association lags the RUNNING event (`update-dns/src/handler.ts:67-70`); the budget fits the 60 s timeout [inferred]. |
 | Cost data source | Task-definition CPU/memory times static Fargate prices | Cost Explorer `GetCostAndUsage` | The app makes no Cost Explorer calls, so it needs no billed-cost data and no Cost Explorer permission; real billed spend is one click away because the Costs page links out to the AWS console. Cost Explorer calls are billed per request [inferred]. |
 | Estimate refresh cadence | At app start and each time the Costs page mounts | Every status poll | Avoids per-game `DescribeTaskDefinition` traffic every 20 s for data that only changes on apply (`GameStatusProvider`). |
 | Status poll cadence | 20 s, build-time override, 1 s floor | Push via EventBridge to the app | The app has no inbound transport (desktop-only, no HTTP) [inferred]; override documented at `game-status-provider.component.tsx:16-21`. |
 | Region for the provider | `ConfigService.getRegion()`, the install's one region | `outputs.awsRegion`; a game region from `DeploymentConfig.awsRegion` separate from the wizard region | One region per install (`docs/high-level-design.md`, decision 10); the outputs echo the same region because the program takes it from the wizard, so reading them would add a second source for one value (`IAC-ENGINE-REGION-002`). |
-| Message strings as contract | Guard/launch errors carry operator-facing text, passed through unprefixed | Error codes mapped in the renderer | Preserves the pre-provider `EcsService` message contract (`EcsService.ts:108-125`; `AwsCloudProvider.ts:428-430`). |
+| Message strings as contract | Guard/launch errors carry operator-facing text, passed through unprefixed | Error codes mapped in the renderer | Preserves the pre-provider `EcsService` message contract (`EcsService.ts:109-126`; `AwsCloudProvider.ts:445-447`). |
 | Where cost estimation lives | `costs.estimate` and `CostService` only, over one shared pricing function and one fallback pair | A `CloudProvider.getCostEstimate` method beside the IPC channel | The provider method had no production caller and its own copies of the formula and a second fallback; removing it leaves one path. A conservative 2048/8192 fallback was chosen over 1024/2048 so a missing task-definition value never understates cost. |
 | Pending Discord row on STOPPED | After the DELETE, a surviving `PENDING#{taskArn}` row gets an error PATCH and is deleted | Leave the row to expire; clear it silently | A task that stopped before RUNNING otherwise leaves the user's message on "starting" until the 15-minute token lapses. The row is normally deleted on RUNNING, so a row on STOPPED usually means the task never ran; it can also survive a RUNNING whose Discord PATCH or row delete failed (logged and swallowed) or whose UPSERT failed, in which case the STOPPED message reports the task as stopped before reaching RUNNING. |
 | UPSERT failure | Error PATCH to a pending interaction, keep the `PENDING#` row, then rethrow | Swallow the failure and retry silently; delete the row with the error PATCH | The invocation still fails so Lambda's asynchronous invoke retries can recover, and the operator who clicked `/server-start` is told the DNS record was not published rather than waiting. The row is kept so a successful retry overwrites the error message with the running status and deletes the row; deleting it would leave the user on the error message after the retry succeeds. |
@@ -151,16 +151,16 @@ The dashboard derives its KPI tiles from the same estimate: "Current run rate" s
 ### Resolved
 
 1. ✅ Cost Explorer is not used; estimates are static and the console link covers billed spend (the Costs page links out to the AWS console for billed spend).
-2. ✅ Running tasks carry the `Game` tag through `propagateTags: 'TASK_DEFINITION'` on both start paths (`AwsCloudProvider.ts:476`, `followup/src/handler.ts:150`).
+2. ✅ Running tasks carry the `Game` tag through `propagateTags: 'TASK_DEFINITION'` on both start paths (`AwsCloudProvider.ts:493`, `followup/src/handler.ts:159`).
 3. ✅ HTTPS games use the shared Lambda DNS lifecycle with no load balancer.
 4. ✅ Every desktop ECS call, the provider's start, stop and status included, takes its region from `ConfigService.getRegion()`, not `outputs.awsRegion` (`IAC-ENGINE-REGION-002`; `docs/high-level-design.md`, decision 10).
 
 ### Open
 
 1. A RUNNING invocation can spend up to 15 s on IP retries while a STOPPED event for the same task clears the pending row, after which RUNNING UPSERTs a record for a dead task. The window is small and the next STOPPED or start cycle replaces the record; it is not guarded.
-2. Should the followup Lambda's `findRunningTask`/`getStatus`/`runStart` share code with `AwsCloudProvider` rather than duplicate it (`followup/src/handler.ts:79-147`)?
+2. Should the followup Lambda's `findRunningTask`/`getStatus`/`runStart` share code with `AwsCloudProvider` rather than duplicate it (`followup/src/handler.ts:79-151`)?
 3. Remove `EcsService.findRunningTask` (no production caller; the helper task uses the fail-closed `findRunningTaskOrThrow`), the unused `_ec2` parameter and the dynamic import in `registerTaskDefinition`?
-4. Should a status read that fails inside `findRunningTask` surface as `error` rather than `stopped` (`AwsCloudProvider.ts:372-375`)?
+4. Should a status read that fails inside `findRunningTask` surface as `error` rather than `stopped` (`AwsCloudProvider.ts:389-391`)?
 5. Fix stale references: the retired `remove-cost-explorer-calls` change name cited in code comments (`CostService.ts`, `costs.controller.ts`, `shared/src/cloud.ts`, `AwsCloudProvider.ts`, `kpi-strip.component.tsx`, `costs.page.tsx`, `costs.spec.ts`), "tfstate" in `costs.controller.ts`, `update_dns.py` in `update-dns/src/handler.ts`, and the `CostsPage` page object's sidebar note; and the game card's fire-and-forget clipboard write (`game-card.component.tsx:195`).
 
 ## References

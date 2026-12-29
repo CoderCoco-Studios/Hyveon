@@ -24,7 +24,7 @@ What it deliberately does not own:
 - Log line rendering (`LogLineList`, ANSI SGR parsing), owned by `operator-app/infra-logs`; this leaf consumes it, and the `app-diagnostics-logging` ANSI requirement is implemented there.
 - CloudWatch game and Lambda logs (`/logs`), owned by `operator-app/infra-logs`.
 - The stray-helper cleanup button rendered inside the panel (`DiagnosticsPanel.tsx:76`), owned by `helper-task`.
-- The audit DynamoDB table (`app/packages/infra/src/dynamodb.ts`, `iac/program`) and the callers that record entries (`GamesWriteService.ts:323` in `game-server`; `iac.controller.ts:755,885,1029,1126,1285` in `iac/run`).
+- The audit DynamoDB table (`app/packages/infra/src/dynamodb.ts`, `iac/program`) and the callers that record entries (`GamesWriteService.ts:317` in `game-server`; `iac.controller.ts:755,885,1029,1126,1285` in `iac/run`).
 
 CLAUDE.md invariants that live here:
 

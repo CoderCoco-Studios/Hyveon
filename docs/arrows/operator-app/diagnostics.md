@@ -76,7 +76,7 @@ All five `app-diagnostics-logging` requirements have working code and tests; the
 - `app/packages/desktop-preload/src/preload.ts:583-596` and `app/packages/web/src/api.service.ts` (`operator-app/ipc-bridge`): the `window.hyveon.diagnostics.*` / `audit.list` bridge and `api.*` facade.
 - `app/packages/web/src/components/log-line-display.component.tsx`, `app/packages/web/src/lib/ansi.utils.ts` (`operator-app/infra-logs`): `LogLineList` and ANSI rendering used by `DiagnosticsPanel`.
 - `app/packages/web/src/components/stray-helpers-button.component.tsx` (`helper-task`): rendered inside `DiagnosticsPanel.tsx:76`.
-- `app/packages/desktop-main/src/services/GamesWriteService.ts:323` (`game-server`) and `app/packages/desktop-main/src/controllers/iac.controller.ts:755,885,1029,1126,1285` (`iac/run`): the only `AuditService.record` callers.
+- `app/packages/desktop-main/src/services/GamesWriteService.ts:317` (`game-server`) and `app/packages/desktop-main/src/controllers/iac.controller.ts:755,885,1029,1126,1285` (`iac/run`): the only `AuditService.record` callers.
 - `app/packages/infra/src/dynamodb.ts` (`iac/program`): the audit table.
 - `app/packages/shared/src/cloud.ts:211` (`game-runtime/task-and-dns`): the `AuditLogStore` contract.
 - `app/packages/shared/src/types.ts:95-98` (`game-runtime/task-and-dns`): `RendererConsoleLevel` / `RendererLogEntry`.

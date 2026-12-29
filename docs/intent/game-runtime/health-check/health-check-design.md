@@ -19,13 +19,13 @@ It deliberately does not own, and cites instead:
 
 - The idle counter, the stop decision, the invoke wrapper and the resolution of the checked task's private IP: `game-runtime/watchdog` (`app/packages/lambda/watchdog/src/handler.ts:113-144`). The watchdog is the sole invoker.
 - The task ENI and private-IP helpers: `game-runtime/task-and-dns` (`getTaskPrivateIp` in `app/packages/shared/src/aws/ecsTask.ts`), called by the watchdog on its own `DescribeTasks` result.
-- Provisioning of the function, role, policy, security groups, subnets and the Secrets Manager interface VPC endpoint: `iac/program` (`app/packages/infra/src/lambdas.ts:535-571`, `app/packages/infra/src/iam.ts:389-396`, `:602-634`, `app/packages/infra/src/securityGroups.ts:287-320`, `:432-453`, `app/packages/infra/src/network.ts`).
-- The `GameServerHealthCheck` type, its zod schema and cross-field rules, and the write path that calls the credential helpers: `game-server` (`app/packages/shared/src/gameServerConfig.ts:117-195`, `app/packages/shared/src/gameServerValidator.ts:114`, `:986-1030`, `app/packages/desktop-main/src/services/GamesWriteService.ts:474-535`).
+- Provisioning of the function, role, policy, security groups, subnets and the Secrets Manager interface VPC endpoint: `iac/program` (`app/packages/infra/src/lambdas.ts:544-580`, `app/packages/infra/src/iam.ts:389-396`, `:602-634`, `app/packages/infra/src/securityGroups.ts:249-270`, `:401-423`, `app/packages/infra/src/network.ts`).
+- The `GameServerHealthCheck` type, its zod schema and cross-field rules, and the write path that calls the credential helpers: `game-server` (`app/packages/shared/src/gameServerConfig.ts:117-195`, `app/packages/shared/src/gameServerValidator.ts:114`, `:864-908`, `app/packages/desktop-main/src/services/GamesWriteService.ts:468-529`).
 
 Guiding principles, each visible in code:
 
 1. **Fail-active.** A check that cannot reach a conclusive answer must never read as idle, because the cost of a wrongly stopped server (players dropped) is worse than the cost of a server kept running (`engine.ts:144-151`). The principle is implemented at three layers, not one (see "Fail-active layering").
-2. **Zero footprint when unused.** No game declares `healthCheck` means no function, role, policy, security group or log group (`iam.ts:390`, `lambdas.ts:545`, `securityGroups.ts:292-296`). No game declares `healthCheck.auth` means no Secrets Manager endpoint, so a deployment pays for the endpoint only while a check needs a credential (see "Provisioning and Reachability").
+2. **Zero footprint when unused.** No game declares `healthCheck` means no function, role, policy, security group or log group (`iam.ts:390`, `lambdas.ts:554`, `securityGroups.ts:254-258`). No game declares `healthCheck.auth` means no Secrets Manager endpoint, so a deployment pays for the endpoint only while a check needs a credential (see "Provisioning and Reachability").
 3. **Host is never configuration.** The request is always addressed to the checked task's own private IP, which the watchdog reads from its ECS `DescribeTasks` result and passes in the invoke payload, so there is no `healthCheck` field through which a check can be pointed elsewhere (`gameServerConfig.ts:164-170`). The payload is trusted because the watchdog is the function's only invoker (`RT-HEALTH-NET-003`).
 4. **No response value leaves the function.** Verdict reasons name the JSONPath and operator, never the value found or the body (`engine.ts:7-12`); logs carry only game, kind, port, active and reason (`handler.ts:145-148`, `:158`).
 
@@ -39,15 +39,15 @@ A game opts in by setting `healthCheck` on its `GameServerConfig` entry in `depl
 |---|---|---|
 | `kind` | `'http'` | Only kind today (`gameServerConfig.ts:172-173`) |
 | `scheme` | `'http'` | zod literal; any other value (including `'https'`) is a validation issue at `healthCheck.scheme` |
-| `port` | number | Must be one of the game's declared TCP ports or its `webPort` (`gameServerValidator.ts:1000-1005`) |
+| `port` | number | Must be one of the game's declared TCP ports or its `webPort` (`gameServerValidator.ts:878-883`) |
 | `path` | string | Non-empty, starts with `/` (`gameServerValidator.ts:250-251`) |
 | `method` | `GET \| POST \| PUT \| PATCH \| HEAD` | zod enum |
 | `headers` | `Record<string,string>` | Values that look like credentials are rejected (`gameServerValidator.ts:264`) |
 | `auth` | `{ type?, secretArn }` | ARN pattern; per-type required inputs (`gameServerValidator.ts:123-169`) |
 | `timeoutMs` | integer | 100 to 10000 inclusive (`gameServerValidator.ts:273-275`) |
-| `activeWhen` | `{ jsonPath, operator, value? }` | JSONPath regex (`gameServerValidator.ts:114`, `:230`); `value` forbidden for `exists`, required otherwise, typed per operator (`gameServerValidator.ts:1008-1030`) |
+| `activeWhen` | `{ jsonPath, operator, value? }` | JSONPath regex (`gameServerValidator.ts:114`, `:230`); `value` forbidden for `exists`, required otherwise, typed per operator (`gameServerValidator.ts:886-908`) |
 
-The persisted `auth` is always a reference: `type` (absent means `'raw'`) plus `secretArn` (`gameServerConfig.ts:117-135`). The wizard and IPC write payload carry plaintext `username` / `password` / `token` for `basic` / `bearer`, which `GamesWriteService.resolveHealthCheckAuthSecret` exchanges for an app-owned ARN before the config is persisted (`GamesWriteService.ts:474-511`).
+The persisted `auth` is always a reference: `type` (absent means `'raw'`) plus `secretArn` (`gameServerConfig.ts:117-135`). The wizard and IPC write payload carry plaintext `username` / `password` / `token` for `basic` / `bearer`, which `GamesWriteService.resolveHealthCheckAuthSecret` exchanges for an app-owned ARN before the config is persisted (`GamesWriteService.ts:468-505`).
 
 Doc-comment drift: the `auth` field comment on `GameServerHealthCheck` still says the secret is injected as "the secret's raw value, no `Bearer ` prefix" (`gameServerConfig.ts:184-189`), which is only true of `raw`; `bearer` and `basic` prefix it (`handler.ts:97-123`).
 
@@ -58,7 +58,7 @@ The invoke contract between watchdog and function:
 | Request | `{ game, taskArn, privateIp, healthCheck }`: `privateIp` is the checked task's private IPv4 address as the watchdog resolved it with `getTaskPrivateIp`; `healthCheck` is the declaration forwarded verbatim from the watchdog's `HEALTH_CHECKS` env map | `handler.ts:28-32`, `watchdog/src/handler.ts:122-128` |
 | Response | `{ active: boolean, reason: string, failureDerived: boolean }` | `engine.ts:4-22` |
 
-The watchdog learns which games opted in from `HEALTH_CHECKS`, a JSON env var built by `healthChecksByGame` with sorted keys and only opted-in games (`lambdas.ts:335-343`, `:595`), and the function name from `HEALTH_CHECK_FUNCTION_NAME` (`lambdas.ts:596`). It never reads `deployment-config.json` at runtime, so a declaration change takes effect only after an infra apply re-renders the env var `[inferred]`.
+The watchdog learns which games opted in from `HEALTH_CHECKS`, a JSON env var built by `healthChecksByGame` with sorted keys and only opted-in games (`lambdas.ts:342-350`, `:604`), and the function name from `HEALTH_CHECK_FUNCTION_NAME` (`lambdas.ts:605`). It never reads `deployment-config.json` at runtime, so a declaration change takes effect only after an infra apply re-renders the env var `[inferred]`.
 
 ## Check Execution
 
@@ -109,9 +109,9 @@ Provisioning is owned by `iac/program`; the contract this leaf depends on is:
 
 | Resource | Shape | Source |
 |---|---|---|
-| Function `{projectName}-health-check` | 30 s timeout, `vpcConfig` in the public subnets with the health-check SG, env `{ AWS_REGION_ }` (the handler reads no cluster name, because it makes no ECS call), no Function URL | `lambdas.ts:545-571` |
+| Function `{projectName}-health-check` | 30 s timeout, `vpcConfig` in the public subnets with the health-check SG, env `{ AWS_REGION_ }` (the handler reads no cluster name, because it makes no ECS call), no Function URL | `lambdas.ts:554-580` |
 | Role and inline policy | One shared role; logs, VPC ENI, and `secretsmanager:GetSecretValue` on exactly the declared `auth.secretArn` values; no `ecs:*` action | `iam.ts:389-396`, `:602-634` |
-| Health-check security group | No inline egress; one standalone TCP egress rule per distinct declared port toward `gameServersSg`, with matching ingress from the health-check SG on each opted-in game's own SG, for its declared port only; while at least one game declares `healthCheck.auth`, one further standalone TCP 443 egress rule toward the endpoint security group | `securityGroups.ts:287-320`, `:432-453` |
+| Health-check security group | No inline egress; one standalone TCP egress rule per distinct declared port toward `gameServersSg`, with matching ingress from the health-check SG on each opted-in game's own SG, for its declared port only; while at least one game declares `healthCheck.auth`, one further standalone TCP 443 egress rule toward the endpoint security group | `securityGroups.ts:249-270`, `:401-423` |
 | Secrets Manager interface VPC endpoint | Declared only while at least one game declares `healthCheck.auth`: service `com.amazonaws.{region}.secretsmanager`, one ENI in the first public subnet (subnet 0), private DNS enabled, its own security group whose only ingress is a standalone TCP 443 rule from the VPC CIDR and which has no egress | `program-design.md`, "Resource Areas and the Per-Game Fan-Out" |
 | Watchdog grant | `lambda:InvokeFunction` on the health-check function ARN only | `iam.ts` (watchdog policy), `docs/docs/components/lambdas.md:182` |
 
@@ -134,13 +134,13 @@ Network confinement is per game and port, and the game side enforces it. The fun
 
 Three auth types exist (`gameServerConfig.ts:117-135`):
 
-- `raw` (or no `type`): operator supplies an existing secret ARN; the app never writes or deletes it (`GamesWriteService.ts:500-505`).
-- `basic`: the app stores `JSON.stringify({ username, password })` (`GamesWriteService.ts:508`).
-- `bearer`: the app stores the raw token (`GamesWriteService.ts:508`).
+- `raw` (or no `type`): operator supplies an existing secret ARN; the app never writes or deletes it (`GamesWriteService.ts:494-499`).
+- `basic`: the app stores `JSON.stringify({ username, password })` (`GamesWriteService.ts:502`).
+- `bearer`: the app stores the raw token (`GamesWriteService.ts:502`).
 
 For app-owned types the secret name is deterministic, `hyveon-{gameId}-healthcheck-auth` (`secretsStore.ts:94-96`). `upsertHealthCheckAuthSecret` tries `PutSecretValue` first, on a pending-deletion `InvalidRequestException` (confirmed via `DescribeSecret.DeletedDate`) runs `RestoreSecret` and retries once, and on `ResourceNotFoundException` falls back to `CreateSecret` (`secretsStore.ts:109-174`). `deleteHealthCheckAuthSecret` uses the default recovery window and treats a missing secret as success (`secretsStore.ts:176-194`).
 
-The write service deletes an app-owned secret when auth is switched to `raw`, cleared, or the game is deleted (`GamesWriteService.ts:289`, `:481`, `:502-503`). Upsert failures are logged at `error` and rethrown as a plain `Error`; delete failures are logged at `warn` and swallowed so cleanup never blocks the config write (`GamesWriteService.ts:513-535`).
+The write service deletes an app-owned secret when auth is switched to `raw`, cleared, or the game is deleted (`GamesWriteService.ts:283`, `:475`, `:496-497`). Upsert failures are logged at `error` and rethrown as a plain `Error`; delete failures are logged at `warn` and swallowed so cleanup never blocks the config write (`GamesWriteService.ts:507-529`).
 
 IAM on the read side needs no change when a new app-owned secret is created, because the policy is rebuilt from the persisted ARNs on the next apply (`iam.ts:602-604`). On the write side the operator's deploy policy already grants `secretsmanager:*` (`app/packages/shared/src/iamPolicy.ts`), which covers `CreateSecret`, `PutSecretValue` and `DeleteSecret`; a regression test against `IamCheckService`'s action simulation (`IamCheckService.test.ts:472-486`) fails if a future least-privilege narrowing of that wildcard would silently break the feature for deployed accounts. A newly created secret is therefore unreadable by the function until the next infra apply `[inferred]`.
 
@@ -186,7 +186,7 @@ The wizard subsection (`health-check-fields.component.tsx`) offers `none` / `raw
 
 1. Should a contract test assert that every env var the handler reads at module load is in the provisioned env, so `handler.test.ts:18-20` can no longer mask a gap?
 2. Should `exists` on an unresolved path remain a conclusive idle verdict, or become failure-derived like other operators (`engine.ts:175-178`)?
-4. Should `secretsStore.ts` be split into health-check and Discord modules, and should the uncalled Discord helpers `getBotToken`, `putBotToken`, `putPublicKey`, `invalidateSecretsCache` (`secretsStore.ts:63-91`) be deleted? Relatedly, should it leave the `@hyveon/shared` barrel (`shared/src/index.ts:35`) for a deep import, as `GamesWriteService.ts:35` already uses?
+4. Should `secretsStore.ts` be split into health-check and Discord modules, and should the uncalled Discord helpers `getBotToken`, `putBotToken`, `putPublicKey`, `invalidateSecretsCache` (`secretsStore.ts:63-91`) be deleted? Relatedly, should it leave the `@hyveon/shared` barrel (`shared/src/index.ts:35`) for a deep import, as `GamesWriteService.ts:33` already uses?
 5. Should the secret-name prefix derive from `projectName` instead of the literal `hyveon-` (`secretsStore.ts:95`)?
 6. Should a newly created app-owned secret be readable before the next infra apply, given the policy is built from persisted ARNs (`iam.ts:602-604`)? The endpoint has the same apply dependency: the first `auth` declaration in a deployment has no endpoint until the next apply.
 8. Scripted health checks (operator-authored check code) are a planned follow-on that is not yet in this arrow. Before they start, their credential model must be reconciled with the `raw` / `basic` / `bearer` `type` discriminator, and the shared-function decision must be revisited because operator code would run in the function that holds every opted-in game's secrets.

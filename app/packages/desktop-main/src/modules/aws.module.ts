@@ -10,6 +10,7 @@ import { CostService } from '../services/CostService.js';
 import { FileManagerService } from '../services/FileManagerService.js';
 import { SchedulerService } from '../services/SchedulerService.js';
 import { PublicIpService } from '../services/PublicIpService.js';
+import { GAME_TASK_LOOKUP } from '../services/PulumiService.js';
 
 /**
  * Feature module grouping every AWS-facing service (ECS, EC2, CloudWatch
@@ -42,10 +43,21 @@ import { PublicIpService } from '../services/PublicIpService.js';
  * `LogsService.resolveLambdaLogGroup`). Safe to add: `DeploymentConfigModule`
  * only imports `ConfigModule`/`CloudProviderModule` itself, so no cycle is
  * introduced back to `AwsModule`.
+ *
+ * Binds `GAME_TASK_LOOKUP` to `EcsService` so `PulumiService` can reach it lazily, without importing this module.
  */
 @Module({
   imports: [ConfigModule, CloudProviderModule, ElectronStoreModule, DeploymentConfigModule],
-  providers: [Ec2Service, EcsService, LogsService, CostService, SchedulerService, PublicIpService, FileManagerService],
+  providers: [
+    Ec2Service,
+    EcsService,
+    LogsService,
+    CostService,
+    SchedulerService,
+    PublicIpService,
+    FileManagerService,
+    { provide: GAME_TASK_LOOKUP, useExisting: EcsService },
+  ],
   exports: [
     ConfigModule,
     CloudProviderModule,
@@ -56,6 +68,7 @@ import { PublicIpService } from '../services/PublicIpService.js';
     SchedulerService,
     PublicIpService,
     FileManagerService,
+    GAME_TASK_LOOKUP,
   ],
 })
 export class AwsModule {}

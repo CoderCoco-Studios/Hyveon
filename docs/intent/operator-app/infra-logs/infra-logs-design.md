@@ -22,7 +22,7 @@ The leaf owns:
 
 What it deliberately does not own:
 
-- The game live-tail poll loop itself: `AwsCloudProvider.streamWorkloadLogs` (`app/packages/cloud-aws/src/AwsCloudProvider.ts:590-631`) belongs to `game-runtime/task-and-dns`.
+- The game live-tail poll loop itself: `AwsCloudProvider.streamWorkloadLogs` (`app/packages/cloud-aws/src/AwsCloudProvider.ts:566-607`) belongs to `game-runtime/task-and-dns`.
 - The log groups: declared by `iac/program` (`infra/src/logGroups.ts`, `infra/src/lambdas.ts`, `infra/src/ecs.ts`). This leaf only reads them and never creates, deletes or changes retention.
 - `projectName`: read from `DeploymentConfigService.getTopLevelSettings()` (`LogsService.ts:597`), owned by `deployment-config`.
 - The `window.hyveon.logs` bridge, `createBufferedStream`, and `SELF_BRIDGED_PATTERNS` (`app/packages/desktop-preload/src/preload.ts:229-260,451-469`; `desktop-main/src/ipc-main-bridge.ts:28-29`), owned by `operator-app/ipc-bridge`.
@@ -39,7 +39,7 @@ CLAUDE.md invariants that live here:
 
 | Source | Log group | Resolver | Group missing (`ResourceNotFoundException`) |
 |---|---|---|---|
-| Game server | `/ecs/{game}-server` | inline string (`LogsService.ts:279,354,392`; `AwsCloudProvider.ts:599`) | No `notFound` hook: snapshot folds it into `Error fetching logs for {game}: …`; paging rethrows (`LogsService.ts:259-262`) |
+| Game server | `/ecs/{game}-server` | inline string (`LogsService.ts:279,354,392`; `AwsCloudProvider.ts:616`) | No `notFound` hook: snapshot folds it into `Error fetching logs for {game}: …`; paging rethrows (`LogsService.ts:259-262`) |
 | Lambda | `/aws/lambda/{projectName}-{functionKey}` | `resolveLambdaLogGroup` (`LogsService.ts:594-604`) | Snapshot returns one `No log group for {key} yet …` line (`:633-636`); paging throws the same text (`:661-664,697-700`); tail yields it once and ends (`:757-760`) |
 
 `resolveLambdaLogGroup` falls back to `DEPLOYMENT_CONFIG_DEFAULTS.projectName` both when the setting is unset and when the read itself fails, logging a `warn` in the second case (`LogsService.ts:595-602`).

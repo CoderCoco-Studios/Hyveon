@@ -47,7 +47,7 @@ The runs table is created by the AWS SDK at wizard-bootstrap time, not by Pulumi
 | Field | Set by | Notes |
 |---|---|---|
 | `sk`, `runId`, `kind`, `status`, `startedAt`, `completedAt`, `exitCode` | `persist` (`RunRecordService.ts:361-368`) | `status` always `deriveRunStatus(exitCode)`; `exitCode: null` means aborted. |
-| `configVersionId`, `planHash`, `engineVersion` | `persist`, `writePreflightMarker` | The apply gate compares all three against reality (`PulumiService.ts:1857-1872`). |
+| `configVersionId`, `planHash`, `engineVersion` | `persist`, `writePreflightMarker` | The apply gate compares all three against reality (`PulumiService.ts:1877-1892`). |
 | `approvedBy`, `approvedAt` | `approveRun` only (`RunRecordService.ts:634-638`) | Plan records only; approver is the local OS username, resolved server-side (`iac.controller.ts:1359-1361`). |
 | `logInline` xor `logS3Key` | `persist` | Mutually exclusive by construction (`RunRecordService.ts:328-357`). |
 | `rolledBackFrom` | `persist` from the rollback plan | Provenance only; no separate run kind (`runs.ts:88-97`). |
@@ -66,7 +66,7 @@ Because the store round-trips `partialApply`, the pre-flight marker reads back a
 
 ### Lookup and listing
 
-`getRecordByRunId` queries the whole `pk = RUN` partition newest-first with a `FilterExpression` on `runId`, paging until a match (`AwsRunRecordStore.ts:232-252`). Because an apply shares its plan's `runId` (`PulumiService.ts:2106`) and is started later, the newest match for an applied plan is the apply record; this is what makes the gate see `kind !== 'plan'` after an apply attempt.
+`getRecordByRunId` queries the whole `pk = RUN` partition newest-first with a `FilterExpression` on `runId`, paging until a match (`AwsRunRecordStore.ts:232-252`). Because an apply shares its plan's `runId` (`PulumiService.ts:2126`) and is started later, the newest match for an applied plan is the apply record; this is what makes the gate see `kind !== 'plan'` after an apply attempt.
 
 `listRuns` clamps `limit` to `[1, 100]`, default 25 (`RunRecordService.ts:105-131`). Unfiltered it queries the base table with an `sk < before` cursor; with a status filter it queries the `status-index` GSI (hash `status`, range `startedAt`) and rebuilds the GSI `ExclusiveStartKey` from the cursor `sk` (`AwsRunRecordStore.ts:295-326`). The GSI key condition is written `#status = :status` with `ExpressionAttributeNames`, because `status` is a DynamoDB reserved word (`IAC-RUN-HIST-004`). Kind filtering is applied client-side to the fetched page (`iac-history.page.tsx:29-30`), an accepted trade-off at this project's run volume: kind is not indexed, so a kind-filtered page can render fewer rows than the page size, and the cursor still pages correctly; a kind GSI is worth adding only if volume grows. Run detail resolves its record by `runId` through the `iac.runs.record` channel, which calls `RunRecordService.getByRunId` (`getRecordByRunId` on the store), so a run of any age opens (`IAC-RUN-DETL-004`).
 
@@ -83,7 +83,7 @@ Which operations take which lock:
 
 | Operation | Workspace guard (`operationInFlight`, in-process) | Durable apply lock (`RunService.createRun`) |
 |---|---|---|
-| plan (`preview`) | yes (`PulumiService.ts:1451-1466`) | no |
+| plan (`preview`) | yes (`PulumiService.ts:1475-1490`) | no |
 | apply (`up`) | yes, set only after gate step 8 (`:2165`) | yes, gate step 8 (`:2105`) |
 | destroy | yes (`:3007`) | yes, after the token check (`:2959`) |
 | rollback confirm | yes, `'rollback'` (`:3595`) | no |
@@ -172,11 +172,11 @@ plan submitted ── running ──▶ success ──▶ awaiting_approval ─�
 
 `running` is computed from the held lock, in memory or durable (`iac-runs.controller.ts:219`), so after an app restart a run still holding the durable lock keeps showing as running. `awaiting_approval` depends on `planArtifactExists`; `runs.ts:309-321` notes nothing deletes the artifact, so the transition out of it relies on the apply overwriting the local `run.json` with `kind: 'apply'`. The same comment still calls the artifact `.tfplan`.
 
-The approval countdown uses `APPROVAL_WINDOW_MS` and `isApprovalExpired` from `@hyveon/shared`, the same definitions the apply gate enforces; the authoritative check is server-side, gate step 4 (`PulumiService.ts:2046`) (`IAC-RUN-APPR-006`).
+The approval countdown uses `APPROVAL_WINDOW_MS` and `isApprovalExpired` from `@hyveon/shared`, the same definitions the apply gate enforces; the authoritative check is server-side, gate step 4 (`PulumiService.ts:2066`) (`IAC-RUN-APPR-006`).
 
 ### Rollback flow
 
-Rollback is offered on apply rows in Run History (`run-history-row.component.tsx:56`). `iac.rollback.resolve` names the target version (read-only); `iac.rollback.confirm` runs `PulumiService.confirmRollback`, which under the `'rollback'` workspace guard restores the historic configuration as a new head and then runs a full preview tagged `rolledBackFrom: applyRunId` (`PulumiService.ts:3580-3651`). If that plan fails after the restore, the orphaned restore is recorded and surfaced (`:3632-3647`), meeting the "never leave an unreviewed head" rule (`IAC-RUN-RBK-007`).
+Rollback is offered on apply rows in Run History (`run-history-row.component.tsx:56`). `iac.rollback.resolve` names the target version (read-only); `iac.rollback.confirm` runs `PulumiService.confirmRollback`, which under the `'rollback'` workspace guard restores the historic configuration as a new head and then runs a full preview tagged `rolledBackFrom: applyRunId` (`PulumiService.ts:3656-3727`). If that plan fails after the restore, the orphaned restore is recorded and surfaced (`:3708-3723`), meeting the "never leave an unreviewed head" rule (`IAC-RUN-RBK-007`).
 
 On a confirmed ack the history page navigates to `/iac` with `{ configVersionId, rolledBackFrom, planRunId }` (`iac-history.page.tsx`) and `IacPage` adopts that plan (`useIacRun.adopt`) to stream its log, load its record and offer approval. A rollback therefore produces exactly one tagged plan record, the one the operator approves (`IAC-RUN-RBK-010`).
 
@@ -230,7 +230,7 @@ Unit tests cover the services, store and controllers directly (`RunService.test.
 
 1. Should `iac.rollback.confirm` stream its plan to the renderer, or should `iac.rollback.confirm.chunk` be removed (`iac.controller.ts:44-56`)?
 2. The `iac.plan/apply/destroy` `.chunk`/`.end` sends have no subscriber (`hyveon-api.ts:2333-2339`). Remove them? The controller loops are already one helper; the matching chunk setup in `PulumiService` is still three near-identical blocks, owned by `iac/engine`.
-3. Should destroy output pass through `redactEnvironmentValues` like preview and apply (`PulumiService.ts:1648`, `:2297` vs `:3026-3037`)? Whether destroy output carries env values is unobserved.
+3. Should destroy output pass through `redactEnvironmentValues` like preview and apply (`PulumiService.ts:1672`, `:2374` vs `:3102-3113`)? Whether destroy output carries env values is unobserved.
 4. Should `getRecordByRunId` stop paging the whole partition with a filter (`AwsRunRecordStore.ts:232-252`)?
 5. Should rollback confirm take the durable apply lock, as the rollback requirement's original "shared operation lock" wording implies, or is the in-process `operationInFlight` guard enough? Plan does not take it (`IAC-RUN-LOCK-007`).
 6. `approveRun` rewrites the whole item unconditionally (`RunRecordService.ts`). Should it be a conditional update so a concurrent settlement or second approval cannot be overwritten?

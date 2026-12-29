@@ -22,7 +22,6 @@ import {
   CONFIGURATION_OBJECT_KEY,
   diffDeploymentConfig,
   errMessage,
-  findWebPortCollisions,
   isApprovalExpired,
   normalizeDeploymentConfigGames,
 } from '@hyveon/shared';
@@ -242,6 +241,18 @@ export interface ConfigCacheInvalidator {
  * argument, which is exactly the import this token exists to avoid.
  */
 export const DEPLOYMENT_CONFIG_SERVICE = Symbol('DEPLOYMENT_CONFIG_SERVICE');
+
+/**
+ * DI token for {@link GameTaskLookup}. Bound to `EcsService` via `useExisting` in `aws.module.ts` and resolved lazily,
+ * because `EcsService.ts` imports `ConfigService.ts`, which imports this file — see {@link RUN_RECORD_PERSISTER}.
+ */
+export const GAME_TASK_LOOKUP = Symbol('GAME_TASK_LOOKUP');
+
+/** The slice of `EcsService` that {@link PulumiService.apply}'s running-game check depends on. */
+export interface GameTaskLookup {
+  /** Resolves `null` when the game has no task, and rejects when ECS cannot confirm either way. */
+  findRunningTaskOrThrow(cluster: string, game: string): Promise<object | null>;
+}
 
 /**
  * The slice of `DeploymentConfigService`'s public surface {@link PulumiService.confirmRollback}
@@ -989,6 +1000,18 @@ export class PulumiService {
     }
   }
 
+  /** Lazily resolves `EcsService` through {@link GAME_TASK_LOOKUP}, with {@link getRunRecordPersister}'s loud failure on a missing binding. */
+  private getGameTaskLookup(): GameTaskLookup {
+    try {
+      return this.moduleRef.get<GameTaskLookup>(GAME_TASK_LOOKUP, { strict: false });
+    } catch (err) {
+      throw new Error(
+        "PulumiService: GAME_TASK_LOOKUP is not registered anywhere in the application's DI " +
+          `container — this is a wiring bug (see aws.module.ts), not a runtime condition: ${errMessage(err)}`,
+      );
+    }
+  }
+
   /**
    * Lazily resolves the real `ConfigService` singleton (bound to
    * {@link CONFIG_CACHE_INVALIDATOR} by `config.module.ts`) — mirrors
@@ -1117,7 +1140,7 @@ export class PulumiService {
     return PulumiService.projectStackOutputs(outputs);
   }
 
-  // @spec IAC-ENGINE-OUT-011
+  // @spec IAC-ENGINE-OUT-011, IAC-ENGINE-OUT-012
   /**
    * Projects a raw Automation API {@link OutputMap} into {@link StackOutputs}.
    * NO key translation happens here: `@hyveon/infra`'s `buildStackOutputs`
@@ -1137,6 +1160,7 @@ export class PulumiService {
       ecsClusterArn: get('ecsClusterArn', ''),
       subnetIds: get('subnetIds', []),
       securityGroupId: get('securityGroupId', ''),
+      gameSecurityGroupIds: get('gameSecurityGroupIds', null),
       fileManagerSecurityGroupId: get('fileManagerSecurityGroupId', ''),
       efsFileSystemId: get('efsFileSystemId', ''),
       efsAccessPoints: get('efsAccessPoints', {}),
@@ -1817,13 +1841,9 @@ export class PulumiService {
             `"${head.versionId}". Refresh the configuration before previewing.`,
         );
       }
-      const obj = await this.getRemoteFileStore().get(key);
-      if (!obj) {
-        throw new Error(`Configuration object "${key}" not found in S3 bucket "${bucket}".`);
-      }
+      const deploymentConfig = await this.readConfigurationObject();
       // Always defined by the time `startedAt` is set below, so it's safe to record on every outcome.
       const observedConfigVersionId = head.versionId;
-      const deploymentConfig = PulumiService.parseConfigurationObject(obj.body);
 
       if (internalController.signal.aborted) {
         // Aborted while reading the configuration — end cleanly before ever
@@ -2114,6 +2134,60 @@ export class PulumiService {
     return record;
   }
 
+  // @spec IAC-RUN-GATE-016, IAC-RUN-GATE-017, IAC-RUN-GATE-018, IAC-RUN-GATE-019
+  /**
+   * Refuses an apply that would break a running game. ECS fixes a task's security groups at launch, and AWS does not
+   * delete a group that a task still uses, so two kinds of game are affected:
+   * - On a stack that predates per-game security groups, every deployed game: the apply empties the shared group that
+   *   its task relies on for ingress.
+   * - Otherwise, a game the new configuration removes: deleting its group fails for as long as its task runs.
+   *
+   * @remarks
+   * A game whose state cannot be read does not block, so a failed ECS read never stops an apply that repairs the stack.
+   *
+   * @throws {@link PulumiRunningGamesError} naming every affected game that has a task.
+   */
+  private async assertNoAffectedGameRunning(): Promise<void> {
+    const outputs = await this.getStackOutputs();
+    if (!outputs) return;
+
+    const { gameSecurityGroupIds, ecsClusterName } = outputs;
+    let affected = outputs.gameNames;
+    if (gameSecurityGroupIds !== null) {
+      const { gameServers } = await this.readConfigurationObject();
+      affected = Object.keys(gameSecurityGroupIds).filter((game) => !Object.hasOwn(gameServers, game));
+    }
+    if (affected.length === 0) return;
+
+    const lookup = this.getGameTaskLookup();
+    const running = await Promise.all(
+      affected.map(async (game) => {
+        try {
+          return (await lookup.findRunningTaskOrThrow(ecsClusterName, game)) !== null;
+        } catch (err) {
+          logger.warn('pulumi apply: could not check whether a game is running; applying anyway', {
+            game,
+            error: errMessage(err),
+          });
+          return false;
+        }
+      }),
+    );
+    const games = affected.filter((_, index) => running[index]);
+    if (games.length > 0) throw new PulumiRunningGamesError(games);
+  }
+
+  /** Reads and decodes the deployment configuration a preview or apply is about to use. */
+  private async readConfigurationObject(): Promise<DeploymentConfig> {
+    const obj = await this.getRemoteFileStore().get(CONFIGURATION_OBJECT_KEY);
+    if (!obj) {
+      throw new Error(
+        `Configuration object "${CONFIGURATION_OBJECT_KEY}" not found in S3 bucket "${this.getConfigurationBucket()}".`,
+      );
+    }
+    return PulumiService.parseConfigurationObject(obj.body);
+  }
+
   // @spec IAC-RUN-GATE-003, IAC-RUN-GATE-004, IAC-RUN-GATE-005, IAC-RUN-GATE-006, IAC-RUN-GATE-007, IAC-RUN-GATE-008
   // @spec IAC-RUN-GATE-009, IAC-RUN-GATE-010, IAC-RUN-GATE-011, IAC-RUN-GATE-012, IAC-RUN-GATE-013, IAC-RUN-PART-001
   // @spec IAC-RUN-PART-002, IAC-RUN-PART-004, IAC-RUN-LOCK-007, IAC-RUN-RBK-008, IAC-RUN-REC-007
@@ -2141,6 +2215,8 @@ export class PulumiService {
    *    `record.planHash` ({@link PulumiPlanArtifactStaleError}).
    * 7. The plan's stamped engine version must match
    *    `PulumiEngineService.getResolvedVersion()` ({@link PulumiEngineVersionMismatchError}).
+   *    Step 7b then refuses while a game this apply would break is running
+   *    ({@link PulumiRunningGamesError}, see {@link assertNoAffectedGameRunning}).
    * 8. **THEN, AND ONLY THEN**: `RunLockService.createRun()` — the atomic
    *    compare-and-set that actually reserves the
    *    run. Two concurrent `apply()` calls for the same plan race through
@@ -2221,6 +2297,7 @@ export class PulumiService {
    *   prior attempt against this same plan either diverged partway through
    *   or never confirmed that it didn't.
    * @throws {@link PulumiEngineVersionMismatchError} if gate step 7 fails.
+   * @throws {@link PulumiRunningGamesError} if gate step 7b fails.
    * @throws `RunLockHeldError` (`@hyveon/shared`, unwrapped) if gate step 8
    *   loses the atomic race for the apply lock.
    * @throws {@link PulumiPreflightMarkerError} if the pre-flight marker write
@@ -2344,6 +2421,9 @@ export class PulumiService {
       if (!currentEngineVersion || engineVersion !== currentEngineVersion) {
         throw new PulumiEngineVersionMismatchError(planRunId, engineVersion, currentEngineVersion ?? undefined);
       }
+
+      // --- Gate step 7b: no running game this apply would break ---
+      await this.assertNoAffectedGameRunning();
 
       if (internalController.signal.aborted) {
         return undefined;
@@ -2532,11 +2612,7 @@ export class PulumiService {
       let errorRedactionSet = new Set<string>();
 
       try {
-        const obj = await this.getRemoteFileStore().get(key);
-        if (!obj) {
-          throw new Error(`Configuration object "${key}" not found in S3 bucket "${bucket}".`);
-        }
-        const deploymentConfig = PulumiService.parseConfigurationObject(obj.body);
+        const deploymentConfig = await this.readConfigurationObject();
 
         const stateBucket = this.store.get('bootstrap')?.stateBucket;
         const stateBucketRegion = this.store.get('aws')?.region;
@@ -3729,7 +3805,6 @@ export class PulumiService {
     }
   }
 
-  // @spec GAME-HTTPS-010
   // @spec IAC-ENGINE-REGION-001
   /**
    * Returns `config` with `awsRegion` forced to the install's wizard region, ignoring any value stored in
@@ -3747,21 +3822,12 @@ export class PulumiService {
   /**
    * Decodes the raw S3 configuration object for a preview/apply. Normalises the deprecated legacy https
    * shape because this read bypasses `DeploymentConfigService`, and the infra program requires `webPort`.
-   * Also re-checks the cross-game `webPort` collision the write-time validator enforces, since a legacy
-   * config never went through it and normalising can surface one.
    *
    * @param body - The raw S3 object bytes.
    * @returns The normalised configuration.
-   * @throws Error when one https game's `webPort` is another game's extra tcp port.
    */
   private static parseConfigurationObject(body: Uint8Array): DeploymentConfig {
-    const config = normalizeDeploymentConfigGames(JSON.parse(new TextDecoder().decode(body)) as DeploymentConfig);
-    const collisions = findWebPortCollisions(config);
-    if (collisions.length > 0) {
-      logger.warn('PulumiService: configuration rejected — webPort collides with another game\'s extra port', { collisions });
-      throw new Error(`Invalid configuration: ${collisions.join(' ')}`);
-    }
-    return config;
+    return normalizeDeploymentConfigGames(JSON.parse(new TextDecoder().decode(body)) as DeploymentConfig);
   }
 
   /**
@@ -5085,6 +5151,20 @@ export class PulumiEngineVersionMismatchError extends Error {
         'apply invalidates the plan. Re-run preview() before applying.',
     );
     this.name = 'PulumiEngineVersionMismatchError';
+  }
+}
+
+/**
+ * Thrown by {@link PulumiService.apply}'s gate (step 7b) when games that this apply would break are still running.
+ * Nothing has been changed or locked; the plan stays applicable within its approval window once they are stopped.
+ */
+export class PulumiRunningGamesError extends Error {
+  constructor(public readonly games: string[]) {
+    super(
+      `This apply would break games that are still running: ${games.join(', ')}. ` +
+        `Stop ${games.length === 1 ? 'it' : 'them'}, then apply again.`,
+    );
+    this.name = 'PulumiRunningGamesError';
   }
 }
 

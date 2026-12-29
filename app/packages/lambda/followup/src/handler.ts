@@ -82,6 +82,9 @@ const CONNECT_MESSAGES: Record<string, string> = parseGameMapEnv('CONNECT_MESSAG
 /** First container port per game, used to resolve the `{port}` placeholder. Parsed defensively — see {@link parseGameMapEnv}. */
 const GAME_PORTS: Record<string, ConnectPort> = parseGameMapEnv('GAME_PORTS');
 
+/** Each game's own security group id. A game without an entry must not start: its task would run with every port closed. */
+const GAME_SECURITY_GROUP_IDS: Record<string, string> = parseGameMapEnv('GAME_SECURITY_GROUP_IDS');
+
 /**
  * Builds the fixed user-facing reply for a failed ECS call and logs the normalised error server-side.
  *
@@ -141,11 +144,17 @@ async function getStatus(game: string): Promise<GameStatus> {
 }
 
 // @spec RT-TASK-LAUNCH-004, RT-TASK-LAUNCH-010, RT-TASK-LAUNCH-015, RT-TASK-LAUNCH-016
-// @spec DISCORD-RUN-002, DISCORD-RUN-003, DISCORD-RUN-004, DISCORD-RUN-005, DISCORD-RUN-012
+// @spec DISCORD-RUN-002, DISCORD-RUN-003, DISCORD-RUN-004, DISCORD-RUN-005, DISCORD-RUN-012, DISCORD-RUN-017
+// @spec DISCORD-RUN-018
 async function runStart(game: string): Promise<{ message: string; taskArn?: string }> {
   const cluster = requireEnv('ECS_CLUSTER');
   const subnets = requireEnv('SUBNET_IDS').split(',').map((s) => s.trim()).filter(Boolean);
-  const sg = requireEnv('SECURITY_GROUP_ID');
+  const sharedGroup = requireEnv('SECURITY_GROUP_ID');
+  if (!Object.hasOwn(GAME_SECURITY_GROUP_IDS, game)) {
+    console.error('ECS start refused', { game, error: 'no entry in GAME_SECURITY_GROUP_IDS' });
+    return { message: `❌ ${game} can't start until an Apply is run in the Hyveon app.` };
+  }
+  const securityGroups = [sharedGroup, GAME_SECURITY_GROUP_IDS[game]!];
 
   const doc = getDocClient();
   type Launch = { message: string; taskArn?: string };
@@ -164,7 +173,7 @@ async function runStart(game: string): Promise<{ message: string; taskArn?: stri
             launchType: 'FARGATE',
             clientToken,
             networkConfiguration: {
-              awsvpcConfiguration: { subnets, securityGroups: [sg], assignPublicIp: 'ENABLED' },
+              awsvpcConfiguration: { subnets, securityGroups, assignPublicIp: 'ENABLED' },
             },
             propagateTags: 'TASK_DEFINITION',
           }),

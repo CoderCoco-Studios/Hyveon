@@ -5,8 +5,8 @@
  * This module is deliberately split in two:
  *  - {@link gameServerSchema} defines the entry's structure — it does NOT include `name`, since
  *    `name` is the map key, not an attribute of the entry.
- *  - {@link validateGameServer} layers cross-entry business rules that can't be expressed as a
- *    pure per-field zod refinement (cross-game `webPort` conflicts, Fargate CPU/memory
+ *  - {@link validateGameServer} layers business rules that can't be expressed as a
+ *    pure per-field zod refinement (Fargate CPU/memory
  *    pairing, absolute paths, connect-message placeholders, HTTPS port constraints).
  *
  * Intended for both the desktop-main API (validating a proposed `DeploymentConfig.gameServers`
@@ -684,7 +684,7 @@ function portKey(port: GameServerPort): string {
 /**
  * Rejects a `container/protocol` pair declared twice in one entry's `ports`.
  * Other games may declare the same pair: each task has its own network
- * interface, so only {@link findPortVisibilityWarnings} looks across games.
+ * interface and each game its own security group.
  */
 function checkDuplicatePorts(ports: GameServerPort[]): GameServerValidationIssue[] {
   const issues: GameServerValidationIssue[] = [];
@@ -829,128 +829,6 @@ function checkIcmpPortRules(ports: GameServerPort[]): GameServerValidationIssue[
   return issues;
 }
 
-/** `true` for container port 443 or 80 on protocol `tcp` (case-insensitively, like {@link portKey}) — the Caddy sidecar's fixed, unconditional ingress. `443/udp`/`80/udp` never collide with it, since Caddy only ever binds `tcp`. */
-function isCaddyReservedPort(port: GameServerPort): boolean {
-  return isReservedHttpsPort(port.container) && isTcpProtocol(port.protocol);
-}
-
-/** `true` for a `tcp` port entry (case-insensitively, like {@link portKey}). */
-function isTcpPort(port: GameServerPort): boolean {
-  return isTcpProtocol(port.protocol);
-}
-
-/**
- * Rejects a `tcp` extra port that equals ANOTHER game's `webPort`, in both edit orders. The
- * security group is shared across games and rules union, so ingress for the extra port would
- * also open the other game's Caddy upstream directly, bypassing the proxy. Same-game overlap is
- * {@link checkHttpsPortRules}' job and is skipped here.
- *
- * @param name - The `game_servers` map key being validated; excluded from the sibling scan.
- * @param ports - The proposed entry's structurally-valid `ports` list.
- * @param webPort - The proposed entry's raw `webPort`; ignored unless it is a number.
- * @param existingGameServers - Every other already-declared `game_servers` entry.
- * @returns One issue per offending port, pathed at `ports[N]` or `webPort`.
- */
-function checkWebPortCollisionsAcrossDeployment(
-  name: string,
-  ports: GameServerPort[],
-  webPort: unknown,
-  existingGameServers: GameServer[],
-): GameServerValidationIssue[] {
-  const issues: GameServerValidationIssue[] = [];
-  for (const existing of existingGameServers) {
-    if (existing.name === name) {
-      continue;
-    }
-    ports.forEach((port, index) => {
-      if (isTcpPort(port) && port.container === existing.webPort) {
-        issues.push({
-          path: `ports[${index}]`,
-          message: `Port ${port.container}/tcp is the webPort of game "${existing.name}"; the shared security group would expose its upstream directly, bypassing Caddy. Use a different port.`,
-        });
-      }
-    });
-    if (typeof webPort === 'number') {
-      for (const port of existing.ports) {
-        if (isTcpPort(port) && port.container === webPort) {
-          issues.push({
-            path: 'webPort',
-            message: `webPort ${webPort} collides with port ${port.container}/tcp on game "${existing.name}"; the shared security group would expose this game's upstream directly, bypassing Caddy. Use a different webPort or free that port on "${existing.name}".`,
-          });
-        }
-      }
-    }
-  }
-  return issues;
-}
-
-/**
- * Rejects container port 443 or 80 on protocol `tcp` for ANY game — https or not — when at least
- * one game in the whole deployment has `https: true`. Security-load-bearing: without this, a
- * non-HTTPS game could declare `{ container: 443, protocol: 'tcp', visibility: 'internal' }`, and
- * since security-group ingress rules union, that internal-only rule would sit alongside the Caddy
- * sidecar's unconditional `0.0.0.0/0` ingress on the same port (`defineSecurityGroups`,
- * `@hyveon/infra`'s `securityGroups.ts`) — making the port reachable from the internet regardless
- * of its declared `visibility`.
- *
- * Both directions must be checked, so declaring the reserved port first and enabling HTTPS on a
- * different game second can't bypass the reservation: the proposed entry's own ports are checked
- * against every other already-`https` game, and — when the proposed entry is the one turning
- * `https` on — every other game's already-declared ports are checked against the reservation.
- *
- * @param name - The `game_servers` map key the proposed entry would be saved
- *   under; excluded from the sibling scan so editing an already-`https` game
- *   in place doesn't flag itself.
- * @param ports - The proposed entry's structurally-valid `ports` list.
- * @param isHttps - Whether the proposed entry itself declares `https: true`.
- * @param existingGameServers - Every other already-declared `game_servers`
- *   entry.
- * @returns One issue per offending port, in either direction described above.
- */
-function checkReservedHttpsPortsAcrossDeployment(
-  name: string,
-  ports: GameServerPort[],
-  isHttps: boolean,
-  existingGameServers: GameServer[],
-): GameServerValidationIssue[] {
-  if (isHttps) {
-    const issues: GameServerValidationIssue[] = [];
-    for (const existing of existingGameServers) {
-      if (existing.name === name) {
-        continue;
-      }
-      for (const port of existing.ports) {
-        if (isCaddyReservedPort(port)) {
-          issues.push({
-            path: 'ports',
-            message: `Cannot enable https: game "${existing.name}" already declares port ${port.container}/${port.protocol}, which becomes reserved for the Caddy sidecar once any game is https. Free that port on "${existing.name}" first.`,
-          });
-        }
-      }
-    }
-    return issues;
-  }
-
-  const reservingGameName = existingGameServers.find(
-    (existing) => existing.name !== name && existing.https === true,
-  )?.name;
-  if (reservingGameName === undefined) {
-    return [];
-  }
-
-  const issues: GameServerValidationIssue[] = [];
-  ports.forEach((port, index) => {
-    if (isCaddyReservedPort(port)) {
-      issues.push({
-        path: `ports[${index}]`,
-        message: `Port ${port.container}/${port.protocol} is reserved for the Caddy sidecar because game "${reservingGameName}" has https enabled.`,
-      });
-    }
-  });
-
-  return issues;
-}
-
 /**
  * Validates {@link GameServer.pinnedHostname}: the value must match {@link PINNED_HOSTNAME_PATTERN}, and no volume may
  * mount at or under {@link HOSTNAME_SHIM_MOUNT_PATH}, which the hostname shim volume occupies. Neither the game nor any
@@ -1060,28 +938,20 @@ function checkHealthCheckRules(entry: GameServerEntryInput): GameServerValidatio
  * {@link gameServerSchema}) plus the business rules — Fargate CPU/memory
  * pairing, absolute paths for volumes/file_seeds, connect-message placeholder
  * allowlisting, HTTPS port constraints (only when `https === true`),
- * duplicate container ports within the entry, `webPort` clashes with
- * other entries in `existingGameServers`, the ICMP-type range for `icmp`
- * ports on non-HTTPS games ({@link checkIcmpPortRules}), and the
- * deployment-wide 443/80/tcp reservation
- * ({@link checkReservedHttpsPortsAcrossDeployment}) that applies to every
- * game, https or not, whenever any game in the deployment has `https: true`.
+ * duplicate container ports within the entry, and the ICMP-type range for
+ * `icmp` ports on non-HTTPS games ({@link checkIcmpPortRules}).
+ *
+ * @remarks
+ * No rule looks at other games: each game has its own network interface and
+ * security group, so nothing another game declares can conflict. Callers own
+ * the one cross-game rule, name uniqueness.
  *
  * @param name - The `game_servers` map key this entry would be saved under.
- *   Used to build the returned {@link GameServer} on success, and to skip
- *   self-collisions when `existingGameServers` already contains an entry
- *   being edited in place.
+ *   Used to build the returned {@link GameServer} on success.
  * @param proposed - The candidate entry, typically untrusted input (e.g.
  *   parsed JSON from an API request body).
- * @param existingGameServers - Every other already-declared `game_servers`
- *   entry (as returned by `DeploymentConfigService.getGameServers()`), used for the
- *   cross-game `webPort` and 443/80 checks.
  */
-export function validateGameServer(
-  name: string,
-  proposed: unknown,
-  existingGameServers: GameServer[],
-): GameServerValidationResult {
+export function validateGameServer(name: string, proposed: unknown): GameServerValidationResult {
   const issues: GameServerValidationIssue[] = [];
 
   const parsed = gameServerSchema.safeParse(proposed);
@@ -1116,8 +986,6 @@ export function validateGameServer(
     } else {
       issues.push(...checkIcmpPortRules(portsResult.data));
     }
-    issues.push(...checkReservedHttpsPortsAcrossDeployment(name, portsResult.data, isHttps, existingGameServers));
-    issues.push(...checkWebPortCollisionsAcrossDeployment(name, portsResult.data, webPort, existingGameServers));
   }
 
   if (issues.length > 0) {

@@ -25,6 +25,7 @@ async function arrange(gameServers: Record<string, GameServerConfig>) {
   });
   await Promise.all([
     promiseOf(securityGroups.gameServers.id),
+    ...Object.values(securityGroups.games).map((group) => promiseOf(group.id)),
     promiseOf(securityGroups.fileManager.id),
     promiseOf(securityGroups.efs.id),
     ...(securityGroups.healthCheck ? [promiseOf(securityGroups.healthCheck.id)] : []),

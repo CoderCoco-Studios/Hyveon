@@ -43,7 +43,7 @@ function makeExisting(overrides: Partial<GameServer> = {}): GameServer {
 // @spec GAME-VALID-001
 describe('validateGameServer', () => {
   it('should succeed for a fully valid entry and reattach name onto the returned GameServer', () => {
-    const result = validateGameServer('minecraft', makeProposed(), []);
+    const result = validateGameServer('minecraft', makeProposed());
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.name).toBe('minecraft');
@@ -61,11 +61,11 @@ describe('validateGameServer', () => {
         { container: 25566, protocol: 'udp' },
         { container: 8, protocol: 'icmp' },
       ];
-      expect(validateGameServer('game', makeProposed({ ports }), []).success).toBe(true);
+      expect(validateGameServer('game', makeProposed({ ports })).success).toBe(true);
     });
 
     it.each(['sctp', 'TCP', 'Udp', ''])('should reject protocol %j on a non-https game at ports[0].protocol', (protocol) => {
-      const result = validateGameServer('game', makeProposed({ ports: [{ container: 25565, protocol }] }), []);
+      const result = validateGameServer('game', makeProposed({ ports: [{ container: 25565, protocol }] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'ports[0].protocol')).toBe(true);
@@ -79,7 +79,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 8080, ports: [{ container: 25565, protocol: 'TCP' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -92,13 +91,13 @@ describe('validateGameServer', () => {
   describe('Fargate cpu/memory pairing', () => {
     it('should accept each of the three discrete memory values for cpu=256', () => {
       for (const memory of [512, 1024, 2048]) {
-        const result = validateGameServer('game', makeProposed({ cpu: 256, memory }), []);
+        const result = validateGameServer('game', makeProposed({ cpu: 256, memory }));
         expect(result.success).toBe(true);
       }
     });
 
     it('should reject a memory value for cpu=256 that is not one of the three discrete values', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 256, memory: 1536 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 256, memory: 1536 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -106,12 +105,12 @@ describe('validateGameServer', () => {
     });
 
     it('should accept memory=2048 for cpu=512 (bottom of the 1024-4096 ranged tier)', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 512, memory: 2048 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 512, memory: 2048 }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a memory value for cpu=512 that violates the 1024-step boundary', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 512, memory: 2500 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 512, memory: 2500 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -119,12 +118,12 @@ describe('validateGameServer', () => {
     });
 
     it('should accept memory=8192 for cpu=1024 (top of the 2048-8192 ranged tier)', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 1024, memory: 8192 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 1024, memory: 8192 }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a memory value for cpu=1024 that violates the 1024-step boundary', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 1024, memory: 3000 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 1024, memory: 3000 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -132,12 +131,12 @@ describe('validateGameServer', () => {
     });
 
     it('should accept memory=16384 for cpu=2048 (top of the 4096-16384 ranged tier)', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 2048, memory: 16384 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 2048, memory: 16384 }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a memory value for cpu=2048 that violates the 1024-step boundary', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 2048, memory: 5000 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 2048, memory: 5000 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -145,12 +144,12 @@ describe('validateGameServer', () => {
     });
 
     it('should accept memory=30720 for cpu=4096 (top of the 8192-30720 ranged tier)', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 4096, memory: 30720 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 4096, memory: 30720 }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a memory value for cpu=4096 that violates the 1024-step boundary', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 4096, memory: 8700 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 4096, memory: 8700 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -158,12 +157,12 @@ describe('validateGameServer', () => {
     });
 
     it('should accept memory=61440 for cpu=8192 (top of the 16384-61440 ranged tier)', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 8192, memory: 61440 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 8192, memory: 61440 }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a memory value for cpu=8192 that violates the 4096-step boundary', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 8192, memory: 17000 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 8192, memory: 17000 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -171,12 +170,12 @@ describe('validateGameServer', () => {
     });
 
     it('should accept memory=122880 for cpu=16384 (top of the 32768-122880 ranged tier)', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 16384, memory: 122880 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 16384, memory: 122880 }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a memory value for cpu=16384 that violates the 8192-step boundary', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 16384, memory: 40000 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 16384, memory: 40000 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'memory')).toBe(true);
@@ -184,7 +183,7 @@ describe('validateGameServer', () => {
     });
 
     it('should reject a cpu value that is not one of the supported Fargate CPU units', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 100, memory: 512 }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 100, memory: 512 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'cpu')).toBe(true);
@@ -225,7 +224,6 @@ describe('validateGameServer', () => {
           volumes: [{ name: 'data', container_path: '/data' }],
           file_seeds: [{ path: '/data/config.yml', content: 'foo: bar' }],
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -234,7 +232,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ volumes: [{ name: 'data', container_path: 'data' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -246,7 +243,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ file_seeds: [{ path: 'config.yml', content: 'foo: bar' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -270,7 +266,6 @@ describe('validateGameServer', () => {
             volumes: [{ name: 'data', container_path: containerPath }, twoVolumes[1]],
             file_seeds: [{ path: '/data/cfg/a.yml', content: 'a' }],
           }),
-          [],
         );
         expect(result.success).toBe(true);
       }
@@ -280,7 +275,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ volumes: twoVolumes, file_seeds: [{ path: '/mods/a.pak', content: 'a' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -292,7 +286,7 @@ describe('validateGameServer', () => {
 
     it('should reject a seed whose path is the volume root or only shares a name prefix with it', () => {
       for (const path of ['/data', '/database/a.yml']) {
-        const result = validateGameServer('game', makeProposed({ file_seeds: [{ path, content: 'a' }] }), []);
+        const result = validateGameServer('game', makeProposed({ file_seeds: [{ path, content: 'a' }] }));
         expect(result.success).toBe(false);
       }
     });
@@ -305,28 +299,28 @@ describe('validateGameServer', () => {
       ['a doubled root', '//data/x'],
       ['the volume root with a trailing slash', '/data/'],
     ])('should reject a seed path with %s, matching what the seeder would throw on at apply', (_label, path) => {
-      const result = validateGameServer('game', makeProposed({ file_seeds: [{ path, content: 'a' }] }), []);
+      const result = validateGameServer('game', makeProposed({ file_seeds: [{ path, content: 'a' }] }));
       expect(result.success).toBe(false);
       if (!result.success) expect(result.issues.some((i) => i.path === 'file_seeds[0].path')).toBe(true);
     });
 
     it('should accept a clean seed path with a trailing slash on the file, as the seeder does', () => {
-      const result = validateGameServer('game', makeProposed({ file_seeds: [{ path: '/data/a.yml/', content: 'a' }] }), []);
+      const result = validateGameServer('game', makeProposed({ file_seeds: [{ path: '/data/a.yml/', content: 'a' }] }));
       expect(result.success).toBe(true);
     });
 
     it('should accept a seed under a root volume and reject the bare root', () => {
       const root = [{ name: 'data', container_path: '/' }];
       expect(
-        validateGameServer('game', makeProposed({ volumes: root, file_seeds: [{ path: '/a.yml', content: 'a' }] }), []).success,
+        validateGameServer('game', makeProposed({ volumes: root, file_seeds: [{ path: '/a.yml', content: 'a' }] })).success,
       ).toBe(true);
       expect(
-        validateGameServer('game', makeProposed({ volumes: root, file_seeds: [{ path: '/', content: 'a' }] }), []).success,
+        validateGameServer('game', makeProposed({ volumes: root, file_seeds: [{ path: '/', content: 'a' }] })).success,
       ).toBe(false);
     });
 
     it('should not add a placement issue for a relative seed path already rejected as non-absolute', () => {
-      const result = validateGameServer('game', makeProposed({ file_seeds: [{ path: 'a.yml', content: 'a' }] }), []);
+      const result = validateGameServer('game', makeProposed({ file_seeds: [{ path: 'a.yml', content: 'a' }] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.filter((i) => i.path === 'file_seeds[0].path')).toHaveLength(1);
@@ -345,7 +339,6 @@ describe('validateGameServer', () => {
             { name: 'DIFFICULTY', value: 'hard' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -354,7 +347,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ environment: [{ name: '', value: 'TRUE' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -371,7 +363,6 @@ describe('validateGameServer', () => {
             { name: 'EULA', value: 'FALSE' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -380,7 +371,7 @@ describe('validateGameServer', () => {
     });
 
     it('should accept an entry with no environment field at all', () => {
-      const result = validateGameServer('game', makeProposed(), []);
+      const result = validateGameServer('game', makeProposed());
       expect(result.success).toBe(true);
     });
   });
@@ -391,13 +382,12 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ connect_message: 'Connect at {host}:{port} ({ip}) to play {game}.' }),
-        [],
       );
       expect(result.success).toBe(true);
     });
 
     it('should reject an unknown placeholder token', () => {
-      const result = validateGameServer('game', makeProposed({ connect_message: 'Connect at {password}' }), []);
+      const result = validateGameServer('game', makeProposed({ connect_message: 'Connect at {password}' }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'connect_message')).toBe(true);
@@ -416,68 +406,16 @@ describe('validateGameServer', () => {
             { container: 25565, protocol: 'TCP' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'ports[1]')).toBe(true);
       }
     });
-
-    it.each([
-      ['tcp', undefined, undefined],
-      ['udp', undefined, undefined],
-      ['udp', 'public', 'internal'],
-      ['udp', 'internal', undefined],
-      ['icmp', undefined, 'internal'],
-    ] as const)('should accept a %s port another game declares (existing visibility %s, proposed %s)', (protocol, theirs, ours) => {
-      const existing = makeExisting({ name: 'valheim', ports: [{ container: 27, protocol, visibility: theirs }] });
-      const result = validateGameServer(
-        'minecraft',
-        makeProposed({ ports: [{ container: 27, protocol, visibility: ours }] }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
-    });
-
-    it('should not collide with itself when re-validating an already-declared game under its own name', () => {
-      const existing = makeExisting({ name: 'minecraft', ports: [{ container: 25565, protocol: 'tcp' }] });
-      const result = validateGameServer(
-        'minecraft',
-        makeProposed({ ports: [{ container: 25565, protocol: 'tcp' }] }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
-    });
-
-    it('should not report a false collision when the same container number is used by a different protocol', () => {
-      // `existing` (default valheim fixture) declares container 2456/udp; the proposed entry
-      // reuses container 2456 but on tcp, which must not be treated as a collision.
-      const existing = makeExisting();
-      const result = validateGameServer(
-        'minecraft',
-        makeProposed({
-          ports: [
-            { container: 2456, protocol: 'tcp' },
-            { container: 25565, protocol: 'udp' },
-          ],
-        }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
-    });
   });
 
-  // @spec GAME-PORT-012
-  describe('icmp entries shared across games', () => {
-    it('should allow the same icmp entry on two games when effective visibility matches', () => {
-      const existing = makeExisting({ name: 'minecraft', ports: [{ container: 8, protocol: 'icmp' }] });
-      const result = validateGameServer('valheim', makeProposed({ ports: [{ container: 8, protocol: 'icmp' }] }), [
-        existing,
-      ]);
-      expect(result.success).toBe(true);
-    });
-
+  // @spec GAME-PORT-005
+  describe('duplicate icmp entries', () => {
     it('should still reject a duplicate icmp entry declared twice within a single game', () => {
       const result = validateGameServer(
         'game',
@@ -487,7 +425,6 @@ describe('validateGameServer', () => {
             { container: 8, protocol: 'icmp' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -499,12 +436,12 @@ describe('validateGameServer', () => {
   // @spec GAME-HTTPS-005, GAME-HTTPS-006
   describe('https web port rules', () => {
     it('should accept a Foundry-style https game with webPort and no ports', () => {
-      const result = validateGameServer('game', makeProposed({ https: true, webPort: 30000, ports: [] }), []);
+      const result = validateGameServer('game', makeProposed({ https: true, webPort: 30000, ports: [] }));
       expect(result.success).toBe(true);
     });
 
     it('should reject an https game without webPort at webPort', () => {
-      const result = validateGameServer('game', makeProposed({ https: true, ports: [] }), []);
+      const result = validateGameServer('game', makeProposed({ https: true, ports: [] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'webPort' && i.message.includes('must declare webPort'))).toBe(true);
@@ -512,7 +449,7 @@ describe('validateGameServer', () => {
     });
 
     it.each([443, 80])('should reject webPort %i and explain the Caddy reservation', (webPort) => {
-      const result = validateGameServer('game', makeProposed({ https: true, webPort, ports: [] }), []);
+      const result = validateGameServer('game', makeProposed({ https: true, webPort, ports: [] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'webPort' && i.message.includes('Caddy'))).toBe(true);
@@ -520,7 +457,7 @@ describe('validateGameServer', () => {
     });
 
     it.each([0, 65536, 8080.5, -1])('should reject out-of-range or non-integer webPort %s', (webPort) => {
-      const result = validateGameServer('game', makeProposed({ https: true, webPort, ports: [] }), []);
+      const result = validateGameServer('game', makeProposed({ https: true, webPort, ports: [] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'webPort')).toBe(true);
@@ -528,7 +465,7 @@ describe('validateGameServer', () => {
     });
 
     it('should reject webPort on a non-https game', () => {
-      const result = validateGameServer('game', makeProposed({ https: false, webPort: 30000 }), []);
+      const result = validateGameServer('game', makeProposed({ https: false, webPort: 30000 }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'webPort' && i.message.includes('only valid when https'))).toBe(true);
@@ -536,13 +473,13 @@ describe('validateGameServer', () => {
     });
 
     it('should reject webPort when https is omitted', () => {
-      const result = validateGameServer('game', makeProposed({ webPort: 30000 }), []);
+      const result = validateGameServer('game', makeProposed({ webPort: 30000 }));
       expect(result.success).toBe(false);
     });
 
     // @spec GAME-VALID-003
     it('should report webPort feedback even when an unrelated field fails the schema', () => {
-      const result = validateGameServer('game', makeProposed({ https: true, volumes: [] }), []);
+      const result = validateGameServer('game', makeProposed({ https: true, volumes: [] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'webPort')).toBe(true);
@@ -556,7 +493,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 30000, ports: [{ container: 27015, protocol: 'udp' }] }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -572,7 +508,6 @@ describe('validateGameServer', () => {
             { container: 8081, protocol: 'sctp' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -584,7 +519,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 8080, ports: [{ container: 9000, protocol: 'TCP' }] }),
-        [],
       );
       expect(result.success).toBe(false);
     });
@@ -593,7 +527,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 8080, ports: [{ container: 443, protocol: 'tcp' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -613,7 +546,6 @@ describe('validateGameServer', () => {
             { container: 80, protocol: 'tcp' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -632,7 +564,6 @@ describe('validateGameServer', () => {
             { container: 30000, protocol: 'tcp' },
           ],
         }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -644,24 +575,7 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 30000, ports: [{ container: 30000, protocol: 'udp' }] }),
-        [],
       );
-      expect(result.success).toBe(true);
-    });
-
-    it('should accept an extra port that another game also declares publicly', () => {
-      const existing = makeExisting({ name: 'valheim', ports: [{ container: 2456, protocol: 'udp' }] });
-      const result = validateGameServer(
-        'game',
-        makeProposed({ https: true, webPort: 30000, ports: [{ container: 2456, protocol: 'udp' }] }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
-    });
-
-    it('should allow two https games to share the same webPort', () => {
-      const existing = makeExisting({ name: 'a', https: true, webPort: 30000, ports: [] });
-      const result = validateGameServer('b', makeProposed({ https: true, webPort: 30000, ports: [] }), [existing]);
       expect(result.success).toBe(true);
     });
 
@@ -670,7 +584,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: false, ports: [{ container: 443, protocol: 'udp' }] }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -678,7 +591,7 @@ describe('validateGameServer', () => {
     it('should not report any https rule when https is omitted, even with a violating port list', () => {
       const proposed = makeProposed({ ports: [{ container: 443, protocol: 'udp' }] });
       delete (proposed as Record<string, unknown>)['https'];
-      const result = validateGameServer('game', proposed, []);
+      const result = validateGameServer('game', proposed);
       expect(result.success).toBe(true);
     });
   });
@@ -686,12 +599,12 @@ describe('validateGameServer', () => {
   // @spec GAME-PORT-009
   describe('icmp port rules', () => {
     it('should accept a non-https game server declaring an icmp entry with a valid type', () => {
-      const result = validateGameServer('game', makeProposed({ ports: [{ container: 8, protocol: 'icmp' }] }), []);
+      const result = validateGameServer('game', makeProposed({ ports: [{ container: 8, protocol: 'icmp' }] }));
       expect(result.success).toBe(true);
     });
 
     it('should reject a non-https game server declaring an icmp entry with an out-of-range type', () => {
-      const result = validateGameServer('game', makeProposed({ ports: [{ container: 8211, protocol: 'icmp' }] }), []);
+      const result = validateGameServer('game', makeProposed({ ports: [{ container: 8211, protocol: 'icmp' }] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(
@@ -709,13 +622,12 @@ describe('validateGameServer', () => {
           webPort: 8080,
           ports: [{ container: 8, protocol: 'icmp' }],
         }),
-        [],
       );
       expect(result.success).toBe(false);
     });
 
     it('should apply the type-range check to an uppercase "ICMP" protocol entry', () => {
-      const result = validateGameServer('game', makeProposed({ ports: [{ container: 300, protocol: 'ICMP' }] }), []);
+      const result = validateGameServer('game', makeProposed({ ports: [{ container: 300, protocol: 'ICMP' }] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.message.includes('ICMP type') && i.message.includes('0 and 255'))).toBe(
@@ -726,67 +638,36 @@ describe('validateGameServer', () => {
 
     it('should accept the ICMP type range boundaries (0 and 255)', () => {
       for (const container of [0, 255]) {
-        const result = validateGameServer('game', makeProposed({ ports: [{ container, protocol: 'icmp' }] }), []);
+        const result = validateGameServer('game', makeProposed({ ports: [{ container, protocol: 'icmp' }] }));
         expect(result.success).toBe(true);
       }
     });
 
     it('should reject values outside the ICMP type range boundaries', () => {
       for (const container of [256, -1, 8.5]) {
-        const result = validateGameServer('game', makeProposed({ ports: [{ container, protocol: 'icmp' }] }), []);
+        const result = validateGameServer('game', makeProposed({ ports: [{ container, protocol: 'icmp' }] }));
         expect(result.success).toBe(false);
       }
     });
   });
 
   // @spec GAME-PORT-006
-  describe('reserved https ports across the deployment', () => {
+  describe('ports 443 and 80', () => {
     it.each([
-      { container: 443 as const, protocol: 'tcp' },
-      { container: 80 as const, protocol: 'tcp' },
-    ])(
-      'should reject a non-https game declaring $container/$protocol when another game has https enabled',
-      ({ container, protocol }) => {
-        const existing = makeExisting({ name: 'lobby', https: true, webPort: 8080, ports: [] });
-        const result = validateGameServer(
-          'internal-proxy',
-          makeProposed({ ports: [{ container, protocol, visibility: 'internal' }] }),
-          [existing],
-        );
-        expect(result.success).toBe(false);
-        if (!result.success) {
-          expect(
-            result.issues.some((i) => i.path === 'ports[0]' && i.message.includes('lobby') && i.message.includes('https')),
-          ).toBe(true);
-        }
-      },
-    );
-
-    it('should accept a non-https game declaring 443/tcp when no game in the deployment has https enabled', () => {
-      const existing = makeExisting({ name: 'lobby', ports: [{ container: 8080, protocol: 'tcp' }] });
-      const result = validateGameServer(
-        'internal-proxy',
-        makeProposed({ ports: [{ container: 443, protocol: 'tcp', visibility: 'internal' }] }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
-    });
-
-    it('should not flag a non-tcp port on 443 even when another game has https enabled', () => {
-      const existing = makeExisting({ name: 'lobby', https: true, webPort: 8080, ports: [] });
-      const result = validateGameServer(
-        'internal-proxy',
-        makeProposed({ ports: [{ container: 443, protocol: 'udp' }] }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
+      { container: 443, protocol: 'tcp' },
+      { container: 80, protocol: 'tcp' },
+      { container: 443, protocol: 'udp' },
+    ])('should accept $container/$protocol on a game without https, at any visibility', ({ container, protocol }) => {
+      for (const visibility of ['public', 'internal']) {
+        const result = validateGameServer('internal-proxy', makeProposed({ ports: [{ container, protocol, visibility }] }));
+        expect(result.success).toBe(true);
+      }
     });
 
     it('should still reject an https:true game declaring 443 in its own ports (within-game rule unchanged)', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 8080, ports: [{ container: 443, protocol: 'tcp' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -798,94 +679,11 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 8080, ports: [{ container: 443, protocol: 'tcp' }] }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.filter((i) => i.message.includes('443'))).toHaveLength(1);
       }
-    });
-
-    it('should reject enabling https on a game when a sibling already declares 443/tcp internal (order-independent reservation)', () => {
-      const existing = makeExisting({
-        name: 'internal-proxy',
-        https: false,
-        ports: [{ container: 443, protocol: 'tcp', visibility: 'internal' }],
-      });
-      const result = validateGameServer('lobby', makeProposed({ https: true, webPort: 8080, ports: [] }), [
-        existing,
-      ]);
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(
-          result.issues.some((i) => i.path === 'ports' && i.message.includes('internal-proxy') && i.message.includes('443')),
-        ).toBe(true);
-      }
-    });
-
-    it('should accept enabling https when no sibling declares 443/80 tcp', () => {
-      const existing = makeExisting({ name: 'valheim', ports: [{ container: 2456, protocol: 'udp' }] });
-      const result = validateGameServer('lobby', makeProposed({ https: true, webPort: 8080, ports: [] }), [
-        existing,
-      ]);
-      expect(result.success).toBe(true);
-    });
-
-    it('should not flag the entry being edited in place against itself when it already has https enabled', () => {
-      const existing = makeExisting({ name: 'lobby', https: true, webPort: 8080, ports: [] });
-      const result = validateGameServer(
-        'lobby',
-        makeProposed({ https: true, webPort: 8080, ports: [] }),
-        [existing],
-      );
-      expect(result.success).toBe(true);
-    });
-  });
-
-  // @spec GAME-HTTPS-009
-  describe('webPort collisions across the deployment', () => {
-    it('should reject an extra tcp port equal to another game webPort, pathed at ports[N]', () => {
-      const foundry = makeExisting({ name: 'foundry', https: true, webPort: 30000, ports: [] });
-      const result = validateGameServer(
-        'other',
-        makeProposed({ ports: [{ container: 25565, protocol: 'tcp' }, { container: 30000, protocol: 'tcp' }] }),
-        [foundry],
-      );
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.issues.some((i) => i.path === 'ports[1]' && i.message.includes('foundry'))).toBe(true);
-      }
-    });
-
-    it('should reject a webPort equal to another game extra tcp port, pathed at webPort', () => {
-      const other = makeExisting({ name: 'other', ports: [{ container: 30000, protocol: 'TCP', visibility: 'internal' }] });
-      const result = validateGameServer('foundry', makeProposed({ https: true, webPort: 30000, ports: [] }), [other]);
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.issues.some((i) => i.path === 'webPort' && i.message.includes('other'))).toBe(true);
-      }
-    });
-
-    it('should accept the same number on a non-tcp protocol', () => {
-      const foundry = makeExisting({ name: 'foundry', https: true, webPort: 30000, ports: [] });
-      const result = validateGameServer(
-        'other',
-        makeProposed({ ports: [{ container: 30000, protocol: 'udp' }] }),
-        [foundry],
-      );
-      expect(result.success).toBe(true);
-    });
-
-    it('should accept two https games that share the same webPort', () => {
-      const foundry = makeExisting({ name: 'foundry', https: true, webPort: 30000, ports: [] });
-      const result = validateGameServer('wiki', makeProposed({ https: true, webPort: 30000, ports: [] }), [foundry]);
-      expect(result.success).toBe(true);
-    });
-
-    it('should not flag the entry being edited in place against its own stored webPort', () => {
-      const foundry = makeExisting({ name: 'foundry', https: true, webPort: 30000, ports: [] });
-      const result = validateGameServer('foundry', makeProposed({ https: true, webPort: 30000, ports: [] }), [foundry]);
-      expect(result.success).toBe(true);
     });
   });
 
@@ -908,7 +706,6 @@ describe('validateGameServer', () => {
             activeWhen: { jsonPath: 'active', operator: 'exists' },
           },
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -928,13 +725,13 @@ describe('validateGameServer', () => {
     }
 
     it('should accept a fully valid health check', () => {
-      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck() }), []);
+      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck() }));
       expect(result.success).toBe(true);
     });
 
     // @spec RT-HEALTH-VALID-001
     it('should reject a port not among the game server\'s declared ports', () => {
-      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck({ port: 9999 }) }), []);
+      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck({ port: 9999 }) }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'healthCheck.port')).toBe(true);
@@ -948,7 +745,6 @@ describe('validateGameServer', () => {
         const result = validateGameServer(
           'game',
           makeProposed({ healthCheck: makeHealthCheck({ activeWhen: { jsonPath: 'players.online', operator } }) }),
-          [],
         );
         expect(result.success).toBe(false);
         if (!result.success) {
@@ -963,14 +759,13 @@ describe('validateGameServer', () => {
         makeProposed({
           healthCheck: makeHealthCheck({ activeWhen: { jsonPath: 'players.online', operator: 'exists' } }),
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
 
     // @spec RT-HEALTH-VALID-003
     it('should reject a timeoutMs below the supported range', () => {
-      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck({ timeoutMs: 50 }) }), []);
+      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck({ timeoutMs: 50 }) }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'healthCheck.timeoutMs')).toBe(true);
@@ -982,7 +777,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ healthCheck: makeHealthCheck({ timeoutMs: 10001 }) }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -995,7 +789,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ healthCheck: makeHealthCheck({ path: 'status' }) }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -1005,7 +798,7 @@ describe('validateGameServer', () => {
 
     // @spec RT-HEALTH-VALID-009
     it.each(['https', 'ftp', 'HTTP'])('should reject scheme %s with an issue at healthCheck.scheme naming why only http is allowed', (scheme) => {
-      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck({ scheme }) }), []);
+      const result = validateGameServer('game', makeProposed({ healthCheck: makeHealthCheck({ scheme }) }));
       expect(result.success).toBe(false);
       if (!result.success) {
         const issue = result.issues.find((i) => i.path === 'healthCheck.scheme');
@@ -1017,7 +810,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ healthCheck: makeHealthCheck({ auth: { secretArn: 'not-an-arn' } }) }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -1033,7 +825,6 @@ describe('validateGameServer', () => {
             auth: { secretArn: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:game-token-AbCdEf' },
           }),
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -1046,7 +837,6 @@ describe('validateGameServer', () => {
             auth: { type: 'raw', secretArn: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:game-token-AbCdEf' },
           }),
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -1059,7 +849,6 @@ describe('validateGameServer', () => {
             auth: { type: 'basic', secretArn: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:game-auth-AbCdEf' },
           }),
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -1072,7 +861,6 @@ describe('validateGameServer', () => {
             auth: { type: 'bearer', secretArn: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:game-auth-AbCdEf' },
           }),
         }),
-        [],
       );
       expect(result.success).toBe(true);
     });
@@ -1081,7 +869,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ healthCheck: makeHealthCheck({ auth: { type: 'basic' } }) }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -1097,7 +884,6 @@ describe('validateGameServer', () => {
             auth: { type: 'oauth', secretArn: 'arn:aws:secretsmanager:us-east-1:123456789012:secret:game-token-AbCdEf' },
           }),
         }),
-        [],
       );
       expect(result.success).toBe(false);
     });
@@ -1107,7 +893,6 @@ describe('validateGameServer', () => {
       const result = validateGameServer(
         'game',
         makeProposed({ healthCheck: makeHealthCheck({ headers: { Authorization: 'Bearer sk-abcdef1234567890' } }) }),
-        [],
       );
       expect(result.success).toBe(false);
       if (!result.success) {
@@ -1121,7 +906,7 @@ describe('validateGameServer', () => {
     it('should surface a missing required field with its JSON-path issue.path', () => {
       const proposed = makeProposed();
       delete (proposed as Record<string, unknown>)['image'];
-      const result = validateGameServer('game', proposed, []);
+      const result = validateGameServer('game', proposed);
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'image')).toBe(true);
@@ -1129,7 +914,7 @@ describe('validateGameServer', () => {
     });
 
     it('should surface a mistyped field with its JSON-path issue.path', () => {
-      const result = validateGameServer('game', makeProposed({ cpu: 'not-a-number' }), []);
+      const result = validateGameServer('game', makeProposed({ cpu: 'not-a-number' }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'cpu')).toBe(true);
@@ -1138,7 +923,7 @@ describe('validateGameServer', () => {
 
     // @spec GAME-VALID-005
     it('should reject an empty volumes array', () => {
-      const result = validateGameServer('game', makeProposed({ volumes: [] }), []);
+      const result = validateGameServer('game', makeProposed({ volumes: [] }));
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.issues.some((i) => i.path === 'volumes')).toBe(true);
@@ -1256,17 +1041,17 @@ describe('validateHealthCheckAuthInput', () => {
 // @spec GAME-ENV-010
 describe('command', () => {
   it('should accept a command array of non-empty strings', () => {
-    const result = validateGameServer('game', makeProposed({ command: ['/start.sh', '--port', '8211'] }), []);
+    const result = validateGameServer('game', makeProposed({ command: ['/start.sh', '--port', '8211'] }));
     expect(result.success).toBe(true);
   });
 
   it('should reject a command containing an empty string argument', () => {
-    const result = validateGameServer('game', makeProposed({ command: ['/start.sh', ''] }), []);
+    const result = validateGameServer('game', makeProposed({ command: ['/start.sh', ''] }));
     expect(result.success).toBe(false);
   });
 
   it('should accept an entry with no command', () => {
-    const result = validateGameServer('game', makeProposed(), []);
+    const result = validateGameServer('game', makeProposed());
     expect(result.success).toBe(true);
   });
 });
@@ -1280,7 +1065,6 @@ describe('environment value tokens', () => {
         environment: [{ name: 'SERVER_IP', value: 'host=${hyveon.network.public-ipv4}:8211' }],
         command: ['/start.sh'],
       }),
-      [],
     );
     expect(result.success).toBe(true);
   });
@@ -1290,7 +1074,6 @@ describe('environment value tokens', () => {
     const result = validateGameServer(
       'game',
       makeProposed({ environment: [{ name: 'HOST', value: '${hyveon.network.public-adress}' }] }),
-      [],
     );
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -1305,7 +1088,6 @@ describe('environment value tokens', () => {
     const result = validateGameServer(
       'game',
       makeProposed({ environment: [{ name: 'JVM', value: '${JAVA_OPTS} -Dmotd={"name":"srv"}' }] }),
-      [],
     );
     expect(result.success).toBe(true);
   });
@@ -1315,7 +1097,6 @@ describe('environment value tokens', () => {
     const result = validateGameServer(
       'game',
       makeProposed({ environment: [{ name: 'SERVER_IP', value: '${hyveon.network.public-ipv4}' }] }),
-      [],
     );
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -1327,7 +1108,6 @@ describe('environment value tokens', () => {
     const result = validateGameServer(
       'game',
       makeProposed({ environment: [{ name: 'SERVER_IP', value: '${hyveon.network.public-ipv4}' }], command: [] }),
-      [],
     );
     expect(result.success).toBe(false);
   });
@@ -1340,7 +1120,6 @@ describe('environment value tokens', () => {
         environment: [{ name: 'BAD NAME;', value: '${hyveon.network.public-ipv4}' }],
         command: ['/start.sh'],
       }),
-      [],
     );
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -1352,7 +1131,6 @@ describe('environment value tokens', () => {
     const result = validateGameServer(
       'game',
       makeProposed({ environment: [{ name: 'HOST', value: '${hyveon.network.public-address}' }] }),
-      [],
     );
     expect(result.success).toBe(true);
   });
@@ -1362,12 +1140,12 @@ describe('environment value tokens', () => {
 describe('pinnedHostname', () => {
   /** Validate a proposed entry and return only the issues at the given path. */
   function issuesAt(proposed: Record<string, unknown>, path: string): { path: string; message: string }[] {
-    const result = validateGameServer('foundry', proposed, []);
+    const result = validateGameServer('foundry', proposed);
     return result.success ? [] : result.issues.filter((i) => i.path === path);
   }
 
   it('should accept my_foundry_host', () => {
-    const result = validateGameServer('foundry', makeProposed({ pinnedHostname: 'my_foundry_host' }), []);
+    const result = validateGameServer('foundry', makeProposed({ pinnedHostname: 'my_foundry_host' }));
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.pinnedHostname).toBe('my_foundry_host');
@@ -1409,14 +1187,14 @@ describe('pinnedHostname', () => {
   });
 
   it('should reject a game named hostname-shim', () => {
-    const result = validateGameServer(HOSTNAME_SHIM_RESERVED_NAME, makeProposed({ pinnedHostname: 'foundry' }), []);
+    const result = validateGameServer(HOSTNAME_SHIM_RESERVED_NAME, makeProposed({ pinnedHostname: 'foundry' }));
     expect(result.success ? [] : result.issues.filter((i) => i.path === 'name')).toHaveLength(1);
   });
 
   it('should leave the hostname-shim names free when the field is absent', () => {
     const proposed = makeProposed({ volumes: [{ name: HOSTNAME_SHIM_RESERVED_NAME, container_path: '/data' }] });
     expect(issuesAt(proposed, 'volumes[0].name')).toHaveLength(0);
-    const result = validateGameServer(HOSTNAME_SHIM_RESERVED_NAME, makeProposed({}), []);
+    const result = validateGameServer(HOSTNAME_SHIM_RESERVED_NAME, makeProposed({}));
     expect(result.success ? [] : result.issues.filter((i) => i.path === 'name')).toHaveLength(0);
   });
 
@@ -1435,7 +1213,7 @@ describe('pinnedHostname', () => {
 
   // @spec GAME-HOST-002
   it('should not synthesize the field when absent', () => {
-    const result = validateGameServer('foundry', makeProposed(), []);
+    const result = validateGameServer('foundry', makeProposed());
     expect(result.success).toBe(true);
     if (result.success) {
       expect('pinnedHostname' in result.data).toBe(false);

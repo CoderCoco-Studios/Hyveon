@@ -305,6 +305,7 @@ export function defineAll(config: DeploymentConfig, options: InfraProgramOptions
     efsSeederSecurityGroupId: securityGroups.efsSeeder?.id,
     healthCheckSecurityGroupId: securityGroups.healthCheck?.id,
     gameServersSecurityGroupId: securityGroups.gameServers.id,
+    gameSecurityGroupIds: idsByGame(securityGroups.games),
     ecsClusterName: ecs.cluster.name,
     ecsClusterArn: ecs.cluster.arn,
     efs,
@@ -422,6 +423,8 @@ export interface StackOutputValues extends Record<keyof StackOutputs, unknown> {
   subnetIds: pulumi.Output<string[]>;
   /** Mirrors {@link StackOutputs.securityGroupId} — `securityGroups.gameServers.id`. */
   securityGroupId: pulumi.Output<string>;
+  /** Mirrors {@link StackOutputs.gameSecurityGroupIds} — every `securityGroups.games` entry's `.id`. */
+  gameSecurityGroupIds: pulumi.Output<Record<string, string>>;
   /** Mirrors {@link StackOutputs.fileManagerSecurityGroupId} — `securityGroups.fileManager.id`. */
   fileManagerSecurityGroupId: pulumi.Output<string>;
   /** Mirrors {@link StackOutputs.efsFileSystemId} — `efs.fileSystem.id`. */
@@ -481,8 +484,13 @@ export interface StackOutputValues extends Record<keyof StackOutputs, unknown> {
   appliedGameServers: Record<string, GameServerConfig>;
 }
 
+/** Maps a game-keyed record of security groups to a game-keyed record of their ids. */
+function idsByGame(groups: Record<string, aws.ec2.SecurityGroup>): Record<string, pulumi.Output<string>> {
+  return Object.fromEntries(Object.entries(groups).map(([game, group]) => [game, group.id]));
+}
+
 // @spec IAC-PROGRAM-OUT-001, IAC-PROGRAM-OUT-002, IAC-PROGRAM-OUT-003, IAC-PROGRAM-OUT-004, IAC-PROGRAM-OUT-005
-// @spec IAC-PROGRAM-OUT-006, IAC-PROGRAM-OUT-007
+// @spec IAC-PROGRAM-OUT-006, IAC-PROGRAM-OUT-007, IAC-PROGRAM-OUT-009
 /**
  * Builds every {@link StackOutputValues} field off the resources
  * {@link defineAll} declared, field-by-field against the legacy tool's
@@ -531,6 +539,7 @@ export function buildStackOutputs(resources: InfraResources, config: DeploymentC
     ecsClusterArn: resources.ecs.cluster.arn,
     subnetIds: pulumi.all(resources.network.publicSubnets.map((subnet) => subnet.id)),
     securityGroupId: resources.securityGroups.gameServers.id,
+    gameSecurityGroupIds: pulumi.all(idsByGame(resources.securityGroups.games)),
     fileManagerSecurityGroupId: resources.securityGroups.fileManager.id,
     efsFileSystemId: resources.efs.fileSystem.id,
     efsAccessPoints: pulumi.all(gameAccessPointIds),

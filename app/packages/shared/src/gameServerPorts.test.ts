@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findPortVisibilityWarnings, findWebPortCollisions, normalizeDeploymentConfigGames, normalizeGameServer, ingressPorts, isReservedHttpsPort, HTTPS_RESERVED_PORTS } from './gameServerPorts.js';
+import { normalizeDeploymentConfigGames, normalizeGameServer, ingressPorts, isReservedHttpsPort, HTTPS_RESERVED_PORTS } from './gameServerPorts.js';
 import type { DeploymentConfig } from './deploymentConfig.js';
 import { withDeploymentConfigDefaults } from './deploymentConfig.js';
 import type { GameServerConfig } from './gameServerConfig.js';
@@ -174,78 +174,5 @@ describe('normalizeDeploymentConfigGames', () => {
 
     expect(Object.keys(result.gameServers)).toEqual(['__proto__']);
     expect(Object.getOwnPropertyDescriptor(result.gameServers, '__proto__')?.value).toMatchObject({ webPort: 8080, ports: [] });
-  });
-});
-
-// @spec GAME-HTTPS-010
-describe('findWebPortCollisions', () => {
-  it('should report an https webPort that is another game\'s extra tcp port', () => {
-    const config = makeConfig({
-      web: makeGame({ https: true, webPort: 30000 }),
-      other: makeGame({ ports: [{ container: 30000, protocol: 'TCP' }] }),
-    });
-
-    expect(findWebPortCollisions(config)).toEqual([expect.stringContaining('"web" webPort 30000 collides with tcp port 30000 on game "other"')]);
-  });
-
-  it('should ignore udp ports, the same game\'s own ports, and non-colliding configs', () => {
-    const config = makeConfig({
-      web: makeGame({ https: true, webPort: 30000, ports: [{ container: 30000, protocol: 'tcp' }] }),
-      other: makeGame({ ports: [{ container: 30000, protocol: 'udp' }] }),
-    });
-
-    expect(findWebPortCollisions(config)).toEqual([]);
-  });
-});
-
-// @spec GAME-PORT-016
-describe('findPortVisibilityWarnings', () => {
-  /** Another declared game using port 7777, `udp` and public (visibility unset) unless overridden. */
-  const other = (name: string, visibility?: 'public' | 'internal', protocol = 'udp') => ({
-    name,
-    ports: [{ container: 7777, protocol, visibility }],
-  });
-
-  it('should warn that a public port exposes another game that keeps it VPC-only', () => {
-    expect(findPortVisibilityWarnings('vein', [{ container: 7777, protocol: 'udp' }], [other('satisfactory', 'internal')])).toEqual([
-      {
-        path: 'ports[0]',
-        message:
-          'Port 7777/udp is VPC-only in "satisfactory". All games share one firewall, so making it public here also opens it to the internet for "satisfactory".',
-      },
-    ]);
-  });
-
-  it('should warn that a VPC-only port stays open when another game has it public or unset', () => {
-    const mine = [{ container: 7777, protocol: 'udp', visibility: 'internal' as const }];
-    for (const theirs of ['public', undefined] as const) {
-      expect(findPortVisibilityWarnings('vein', mine, [other('satisfactory', theirs)])).toEqual([
-        {
-          path: 'ports[0]',
-          message:
-            'Port 7777/udp is public in "satisfactory". All games share one firewall, so it stays open to the internet for this game too.',
-        },
-      ]);
-    }
-  });
-
-  it('should name every mismatched game in one warning and leave out the ones that match', () => {
-    const warnings = findPortVisibilityWarnings(
-      'vein',
-      [{ container: null, protocol: 'udp' }, { container: 7777, protocol: 'UDP', visibility: 'public' }],
-      [other('ark', 'internal'), other('rust', 'public'), other('palworld', 'internal')],
-    );
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.path).toBe('ports[1]');
-    expect(warnings[0]?.message).toContain('"ark", "palworld"');
-    expect(warnings[0]?.message).not.toContain('rust');
-  });
-
-  it('should stay silent for matching visibility, another protocol, a blank row, and the game itself', () => {
-    const mine = [{ container: 7777, protocol: 'udp' }];
-    expect(findPortVisibilityWarnings('vein', mine, [other('ark', 'public')])).toEqual([]);
-    expect(findPortVisibilityWarnings('vein', mine, [other('ark', 'internal', 'tcp')])).toEqual([]);
-    expect(findPortVisibilityWarnings('vein', mine, [other('vein', 'internal')])).toEqual([]);
-    expect(findPortVisibilityWarnings('vein', [{ container: null, protocol: 'udp' }], [other('ark', 'internal')])).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ export const DEFAULT_STACK_OUTPUTS: StackOutputs = {
   ecsClusterArn: 'arn:aws:ecs:us-east-1:123456789012:cluster/test-cluster',
   subnetIds: ['subnet-test1234'],
   securityGroupId: 'sg-test1234',
+  gameSecurityGroupIds: { minecraft: 'sg-mc1234', valheim: 'sg-vh1234' },
   fileManagerSecurityGroupId: 'sg-fm-test1234',
   efsFileSystemId: 'fs-test1234',
   efsAccessPoints: { minecraft: 'fsap-mc1234', valheim: 'fsap-vh1234' },

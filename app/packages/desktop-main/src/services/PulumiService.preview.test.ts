@@ -343,7 +343,7 @@ describe('PulumiService.preview spawning and artifact persistence', () => {
   });
 
   // @spec GAME-HTTPS-010
-  it('should reject a legacy config whose https webPort is another game\'s extra tcp port, before any Pulumi call', async () => {
+  it('should preview a config whose https webPort is another game\'s extra tcp port', async () => {
     const workspace = makeWorkspace(makeHappyPathPreview());
     const remoteFileStore = makeRemoteFileStore({
       get: vi.fn().mockResolvedValue({
@@ -361,8 +361,8 @@ describe('PulumiService.preview spawning and artifact persistence', () => {
     });
     const service = makeService({ workspace, remoteFileStore });
 
-    await expect(collectPreviewChunks(service.preview())).rejects.toThrow(/collides with tcp port 30000 on game "other"/);
-    expect(workspace.getOrCreateStack).not.toHaveBeenCalled();
+    await collectPreviewChunks(service.preview());
+    expect(workspace.getOrCreateStack).toHaveBeenCalledTimes(1);
   });
 
   it('should throw and never call getOrCreateStack when configVersionId no longer matches the head version', async () => {

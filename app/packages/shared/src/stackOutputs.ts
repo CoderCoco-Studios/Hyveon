@@ -61,8 +61,14 @@ export interface StackOutputs {
    */
   subnetIds: string[];
 
-  /** Security group ID for game server tasks. Mirrors the `security_group_id` output. */
+  /** Security group ID shared by every game server task: open egress, no ingress. */
   securityGroupId: string;
+
+  /**
+   * Game name → the ID of that game's own security group, which holds all of its ingress. `null` when the stack was
+   * last applied before games had their own groups, which is not the same as a stack with no games (`{}`).
+   */
+  gameSecurityGroupIds: Record<string, string> | null;
 
   /** Security group ID for FileBrowser file-manager tasks. Mirrors the `file_manager_security_group_id` output. */
   fileManagerSecurityGroupId: string;

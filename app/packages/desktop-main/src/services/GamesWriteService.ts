@@ -4,9 +4,7 @@
  *
  * Each operation follows the same shape:
  *  1. Validate the proposed entry via `validateGameServer()` (skipped for
- *     `deleteGame`, which has no config to validate), using the current
- *     declared `gameServers` list (`DeploymentConfigService.getGameServers()`) as the
- *     sibling set for the cross-game port checks.
+ *     `deleteGame`, which has no config to validate).
  *  2. Delegate the actual config mutation to `DeploymentConfigService.addGameServer()` /
  *     `updateGameServer()` / `removeGameServer()`, forwarding
  *     `expectedVersionId` so the S3-mode conditional-put guard is honoured.
@@ -99,8 +97,7 @@ export class GamesWriteService {
   // @spec GAME-WRITE-004, GAME-WRITE-005, GAME-WRITE-006, GAME-WRITE-009, GAME-WRITE-011, GAME-WRITE-013
   /**
    * Adds a brand-new `gameServers` entry. Validates `payload.config` via
-   * `validateGameServer()` against every currently-declared game (so a port
-   * collision against an existing game is caught), then delegates to
+   * `validateGameServer()`, then delegates to
    * `DeploymentConfigService.addGameServer()`.
    *
    * Before any of that: rejects a `payload.name` that already exists in
@@ -151,8 +148,7 @@ export class GamesWriteService {
       return siblings;
     }
 
-    // Duplicate-name check first: validateGameServer has no such rule
-    // (the cross-game checks skip self-name comparisons), so
+    // Duplicate-name check first: validateGameServer has no such rule, so
     // without this a duplicate `payload.name` was only ever caught later by
     // `addGameServer()` throwing — by which point resolveHealthCheckAuthSecret
     // below would already have overwritten the EXISTING game's live secret
@@ -169,9 +165,9 @@ export class GamesWriteService {
     // Structural pass first, against a placeholder-secretArn preview that
     // performs no Secrets Manager call — see resolveHealthCheckAuthSecret's
     // doc comment for why the AWS-mutating call must not run until this
-    // (port conflicts, cpu/memory pairing, etc.) has already succeeded.
+    // (ports, cpu/memory pairing, etc.) has already succeeded.
     const structuralPreview = this.previewResolvedHealthCheckAuth(payload.config, null);
-    const structuralValidation = validateGameServer(payload.name, structuralPreview, siblings);
+    const structuralValidation = validateGameServer(payload.name, structuralPreview);
     if (!structuralValidation.success) {
       return { ok: false, code: 'validation', issues: structuralValidation.issues };
     }
@@ -181,7 +177,7 @@ export class GamesWriteService {
       return resolved.failure;
     }
     const secretChange = resolved.change;
-    const validation = validateGameServer(payload.name, resolved.config, siblings);
+    const validation = validateGameServer(payload.name, resolved.config);
     if (!validation.success) {
       await secretChange.rollback();
       return { ok: false, code: 'validation', issues: validation.issues };
@@ -213,9 +209,7 @@ export class GamesWriteService {
   // @spec GAME-WRITE-004, GAME-WRITE-005, GAME-WRITE-006, GAME-WRITE-010, GAME-WRITE-011, GAME-WRITE-013
   /**
    * Replaces an existing `gameServers` entry's value in place. Validates
-   * `payload.config` via `validateGameServer()` against every declared game
-   * (the entry being edited is skipped for self-collisions by
-   * `validateGameServer()` itself), then delegates to
+   * `payload.config` via `validateGameServer()`, then delegates to
    * `DeploymentConfigService.updateGameServer()`.
    *
    * Failure mapping:
@@ -254,9 +248,9 @@ export class GamesWriteService {
     // Structural pass first, against a placeholder-secretArn preview that
     // performs no Secrets Manager call — see resolveHealthCheckAuthSecret's
     // doc comment for why the AWS-mutating call must not run until this
-    // (port conflicts, cpu/memory pairing, etc.) has already succeeded.
+    // (ports, cpu/memory pairing, etc.) has already succeeded.
     const structuralPreview = this.previewResolvedHealthCheckAuth(payload.config, before);
-    const structuralValidation = validateGameServer(payload.name, structuralPreview, siblings);
+    const structuralValidation = validateGameServer(payload.name, structuralPreview);
     if (!structuralValidation.success) {
       return { ok: false, code: 'validation', issues: structuralValidation.issues };
     }
@@ -267,7 +261,7 @@ export class GamesWriteService {
     }
     const secretChange = resolved.change;
 
-    const validation = validateGameServer(payload.name, resolved.config, siblings);
+    const validation = validateGameServer(payload.name, resolved.config);
     if (!validation.success) {
       await secretChange.rollback();
       return { ok: false, code: 'validation', issues: validation.issues };
@@ -368,8 +362,8 @@ export class GamesWriteService {
 
   // @spec GAME-WRITE-006
   /**
-   * Reads the declared games used as the cross-game sibling set, failing the write instead of validating against an
-   * empty list when the read fails.
+   * Reads the declared games that a write checks its name and prior entry against, failing the write instead of
+   * using an empty list when the read fails.
    *
    * @returns The declared games, or the modeled failure result to return to the caller.
    */
@@ -481,7 +475,7 @@ export class GamesWriteService {
   /**
    * Pure, non-mutating preview of what {@link resolveHealthCheckAuthSecret}
    * would eventually produce, used to run `validateGameServer`'s structural/
-   * business-rule checks (port conflicts, cpu/memory pairing, etc. — rules
+   * business-rule checks (ports, cpu/memory pairing, etc. — rules
    * that have nothing to do with `auth` itself) *before* any Secrets Manager
    * call happens.
    *

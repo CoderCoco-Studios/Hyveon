@@ -130,13 +130,22 @@ in order, that:
    its bundled engine between plan and apply) refuses the apply outright
    rather than risk running an approved plan against a different engine.
 
-That last check is the important one: it means the exact plan you looked at
+The hash check (step 5) is the important one: it means the exact plan you looked at
 and approved is the exact plan that gets applied. If the artifact were
 modified or replaced between approval and apply, or the configuration
 changed underneath it, you get a plan-hash-mismatch error and nothing runs.
 
 Apply reuses the plan's own run ID, so a plan and its apply share one lineage
 in run history. Output streams the same way.
+
+#### When a running game blocks the apply
+
+Hyveon also refuses an apply that would break a game that is still running, and names every game involved: `This apply would break games that are still running: minecraft, valheim. Stop them, then apply again.` Two cases trigger it:
+
+- **The first apply after upgrading from a version where all games shared one firewall.** That apply moves every game's open ports to a firewall of its own, which would disconnect a running game. Stop your games, apply, then start them again.
+- **You removed a game that is still running.** AWS can't delete the game's firewall while its server is using it.
+
+Changing a game that is running doesn't block the apply. If Hyveon can't check whether a game is running, it logs a warning and applies anyway, so a failed check can't stop you from repairing your infrastructure.
 
 On success you get a green panel reading **Apply complete.** with a **View
 dashboard** link, plus a toast.

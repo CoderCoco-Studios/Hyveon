@@ -399,7 +399,7 @@ Rules worth knowing before you save:
   `file_seeds`** — content is written into the JSON configuration object.
 - **`https = true`** (optional; the Networking step's toggle) adds an in-task Caddy
   reverse-proxy sidecar that terminates TLS via Let's Encrypt automatic
-  HTTPS, opening 443/tcp and 80/tcp publicly on the game's security group.
+  HTTPS, opening 443/tcp and 80/tcp publicly on that game's own security group.
   An https game must also set **`webPort`** (the Networking step's web port
   field): the port the game's own web server listens on, which Caddy proxies
   443 to (e.g. `30000` for Foundry VTT). `webPort` must be 1–65535 and cannot be

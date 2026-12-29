@@ -36,6 +36,7 @@ process.env['TABLE_NAME'] = 'test-discord';
 process.env['ECS_CLUSTER'] = 'test-cluster';
 process.env['SUBNET_IDS'] = 'subnet-1,subnet-2';
 process.env['SECURITY_GROUP_ID'] = 'sg-abc';
+process.env['GAME_SECURITY_GROUP_IDS'] = JSON.stringify({ palworld: 'sg-palworld' });
 process.env['DOMAIN_NAME'] = 'example.com';
 process.env['GAME_NAMES'] = 'palworld,satisfactory';
 process.env['AWS_REGION_'] = 'us-east-1';
@@ -109,6 +110,44 @@ describe('FollowupLambda: start', () => {
     expect(url).toBe('https://discord.com/api/v10/webhooks/app/tok1/messages/@original');
     expect(init).toMatchObject({ method: 'PATCH' });
     expect(JSON.parse(init.body)).toMatchObject({ content: expect.stringContaining('palworld') });
+  });
+
+  // @spec DISCORD-RUN-017
+  it('should launch with both the shared security group and the game\'s own', async () => {
+    ecsMock.on(ListTasksCommand).resolves({ taskArns: [] });
+    ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn: 'arn:t1' }] });
+
+    await handler(baseEvent('start', 'palworld'));
+
+    const input = ecsMock.commandCalls(RunTaskCommand)[0]!.args[0]!.input;
+    expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-abc', 'sg-palworld']);
+  });
+
+  // @spec DISCORD-RUN-018
+  it.each([
+    ['has no entry for the game', JSON.stringify({ palworld: 'sg-palworld' })],
+    ['is missing', undefined],
+    ['is malformed', '{not json'],
+  ])('should refuse without RunTask, log why and ask for an Apply when GAME_SECURITY_GROUP_IDS %s', async (_case, value) => {
+    vi.stubEnv('GAME_SECURITY_GROUP_IDS', value);
+    vi.resetModules();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const fresh = await import('./handler.js');
+      await fresh.handler(baseEvent('start', 'satisfactory'));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(ecsMock.commandCalls(RunTaskCommand)).toHaveLength(0);
+    expect(putPendingMock).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith('ECS start refused', {
+      game: 'satisfactory',
+      error: 'no entry in GAME_SECURITY_GROUP_IDS',
+    });
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(init.body).content).toBe("❌ satisfactory can't start until an Apply is run in the Hyveon app.");
   });
 
   // @spec DISCORD-RUN-005
