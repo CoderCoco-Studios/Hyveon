@@ -125,7 +125,7 @@ Inline Pulumi program in `@hyveon/infra` is well-tested per module, and the cond
 | Secrets | `IAC-PROGRAM-SECRET-001` to `IAC-PROGRAM-SECRET-004` | 4 | 0 | 0 |
 | DNS and Discord Domain | `IAC-PROGRAM-DNS-001` to `IAC-PROGRAM-DNS-004` | 4 | 0 | 0 |
 | Stack Outputs | `IAC-PROGRAM-OUT-001` to `IAC-PROGRAM-OUT-009` | 9 | 0 | 0 |
-| EFS Seeding During Apply | `IAC-PROGRAM-SEED-001` to `IAC-PROGRAM-SEED-005` | 3 | 1 | 1 |
+| EFS Seeding During Apply | `IAC-PROGRAM-SEED-001` to `IAC-PROGRAM-SEED-005` | 4 | 1 | 0 |
 | Lambda Runtime and Bundling | `IAC-PROGRAM-RUNTIME-001` to `IAC-PROGRAM-RUNTIME-006` | 5 | 0 | 0 |
 
 **Summary:** 151 of 152 active specs implemented; 1 deferred; 0 gaps.

@@ -68,7 +68,7 @@ EARS requirements for prefix `RT-HEALTH`; design in `health-check-design.md` (sa
 - [x] **RT-HEALTH-NET-003**: The health-check Lambda shall have no Function URL, and the only `lambda:InvokeFunction` grant on it shall be in the watchdog's role policy.
 - [x] **RT-HEALTH-NET-004**: The watchdog Lambda shall have no VPC attachment and no Secrets Manager permission for health-check credentials.
 - [x] **RT-HEALTH-NET-005**: The persisted `healthCheck.auth` in `deployment-config.json` shall carry only a `type` and a Secrets Manager `secretArn`, never a credential value.
-- [x] **RT-HEALTH-NET-006**: Where a game declares `healthCheck`, that game's security group shall carry one TCP ingress rule from the health-check security group for that game's declared health-check port, and no game's group shall admit the health-check group on another game's port.
+- [x] **RT-HEALTH-NET-006**: Where a game declares `healthCheck`, that game's security group shall carry one TCP ingress rule from the health-check security group for that game's declared health-check port, and no other rule sourced from that group; two games may declare the same port.
 - [x] **RT-HEALTH-NET-007**: The health-check security group shall carry no egress rule other than its per-port TCP rules toward `gameServersSg` and, while at least one game declares `healthCheck.auth.secretArn`, one TCP 443 rule toward the Secrets Manager endpoint security group.
 - [x] **RT-HEALTH-NET-008**: The health-check Lambda's IAM policy shall grant no action in the `ecs:` namespace.
 - [x] **RT-HEALTH-NET-009**: While no game declares `healthCheck.auth.secretArn`, the health-check Lambda's IAM policy shall contain no statement granting a `secretsmanager:` action.

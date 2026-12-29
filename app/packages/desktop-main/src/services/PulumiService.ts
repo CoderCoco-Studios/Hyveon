@@ -1098,6 +1098,27 @@ export class PulumiService {
       return null;
     }
 
+    try {
+      return await this.getStackOutputsStrict();
+    } catch (err) {
+      // See this method's doc comment for why every kind of failure here
+      // (not just a missing backend) degrades to `null` rather than
+      // propagating — the never-throw contract every call site relies on.
+      logger.warn('PulumiService.getStackOutputs: failed to read stack outputs, treating as not deployed', {
+        error: errMessage(err),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * The strict counterpart of {@link getStackOutputs}, for a caller that must not mistake a failed read for a stack
+   * that was never deployed. It applies the same local checks, but no in-flight guard.
+   *
+   * @returns The outputs, or `null` only when the stack is known to have none.
+   * @throws Error when the stack may be deployed but its outputs cannot be read.
+   */
+  async getStackOutputsStrict(): Promise<StackOutputs | null> {
     const stateBucket = this.store.get('bootstrap')?.stateBucket;
     if (!stateBucket) {
       return null;
@@ -1113,25 +1134,13 @@ export class PulumiService {
       return null;
     }
 
-    let outputs: OutputMap;
-    try {
-      const stack = await this.workspace.getOrCreateStack({
-        program: async () => ({}),
-        stateBucket,
-        stateBucketRegion,
-        backendReady: true,
-      });
-      outputs = await stack.outputs();
-    } catch (err) {
-      // See this method's doc comment for why every kind of failure here
-      // (not just a missing backend) degrades to `null` rather than
-      // propagating — the never-throw contract every call site relies on.
-      logger.warn('PulumiService.getStackOutputs: failed to read stack outputs, treating as not deployed', {
-        error: errMessage(err),
-      });
-      return null;
-    }
-
+    const stack = await this.workspace.getOrCreateStack({
+      program: async () => ({}),
+      stateBucket,
+      stateBucketRegion,
+      backendReady: true,
+    });
+    const outputs = await PulumiService.readOutputsOrEmpty(stack);
     if (Object.keys(outputs).length === 0) {
       logger.warn('Pulumi stack has no outputs — infra not yet deployed');
       return null;
@@ -2134,7 +2143,7 @@ export class PulumiService {
     return record;
   }
 
-  // @spec IAC-RUN-GATE-016, IAC-RUN-GATE-017, IAC-RUN-GATE-018, IAC-RUN-GATE-019
+  // @spec IAC-RUN-GATE-016, IAC-RUN-GATE-017, IAC-RUN-GATE-018, IAC-RUN-GATE-019, IAC-RUN-GATE-020
   /**
    * Refuses an apply that would break a running game. ECS fixes a task's security groups at launch, and AWS does not
    * delete a group that a task still uses, so two kinds of game are affected:
@@ -2144,11 +2153,16 @@ export class PulumiService {
    *
    * @remarks
    * A game whose state cannot be read does not block, so a failed ECS read never stops an apply that repairs the stack.
+   * Unreadable stack outputs do block: the affected games are unknown, and the apply itself needs the same state.
    *
    * @throws {@link PulumiRunningGamesError} naming every affected game that has a task.
+   * @throws Error when the deployed stack's outputs cannot be read.
    */
   private async assertNoAffectedGameRunning(): Promise<void> {
-    const outputs = await this.getStackOutputs();
+    const outputs = await this.getStackOutputsStrict().catch((err: unknown) => {
+      logger.error('pulumi apply: could not read the deployed stack to check for running games', { error: errMessage(err) });
+      throw new Error(`Could not read the deployed stack to check for running games: ${errMessage(err)}`);
+    });
     if (!outputs) return;
 
     const { gameSecurityGroupIds, ecsClusterName } = outputs;
@@ -3760,18 +3774,7 @@ export class PulumiService {
    * @throws Error when the stack state cannot be read, so the operation fails before any engine output exists.
    */
   private async loadRedactionSet(stack: Stack, deploymentConfig?: DeploymentConfig): Promise<Set<string>> {
-    let outputs: OutputMap;
-    try {
-      outputs = await stack.outputs();
-    } catch (err) {
-      if (!(await PulumiService.stackHasNoUpdates(stack))) {
-        throw err;
-      }
-      logger.warn('PulumiService: stack outputs unreadable but the stack has no update history, treating state as empty', {
-        error: errMessage(err),
-      });
-      outputs = {};
-    }
+    const outputs = await PulumiService.readOutputsOrEmpty(stack);
     const values = PulumiService.redactionValuesFromGameServers(outputs?.['appliedGameServers']?.value);
     if (deploymentConfig) {
       PulumiService.redactionValuesFromGameServers(deploymentConfig.gameServers).forEach((value) => values.add(value));
@@ -3789,6 +3792,25 @@ export class PulumiService {
       }
     }
     return new Set([...values].sort((a, b) => b.length - a.length));
+  }
+
+  /**
+   * Reads the stack's outputs, treating a failed read as empty only when the stack has never been updated.
+   *
+   * @throws The read failure, when the stack has an update history or that history cannot be read either.
+   */
+  private static async readOutputsOrEmpty(stack: Stack): Promise<OutputMap> {
+    try {
+      return await stack.outputs();
+    } catch (err) {
+      if (!(await PulumiService.stackHasNoUpdates(stack))) {
+        throw err;
+      }
+      logger.warn('PulumiService: stack outputs unreadable but the stack has no update history, treating state as empty', {
+        error: errMessage(err),
+      });
+      return {};
+    }
   }
 
   /**

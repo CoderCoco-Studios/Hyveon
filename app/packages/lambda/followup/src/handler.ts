@@ -150,11 +150,12 @@ async function runStart(game: string): Promise<{ message: string; taskArn?: stri
   const cluster = requireEnv('ECS_CLUSTER');
   const subnets = requireEnv('SUBNET_IDS').split(',').map((s) => s.trim()).filter(Boolean);
   const sharedGroup = requireEnv('SECURITY_GROUP_ID');
-  if (!Object.hasOwn(GAME_SECURITY_GROUP_IDS, game)) {
+  const gameGroup = Object.hasOwn(GAME_SECURITY_GROUP_IDS, game) ? GAME_SECURITY_GROUP_IDS[game] : undefined;
+  if (!gameGroup) {
     console.error('ECS start refused', { game, error: 'no entry in GAME_SECURITY_GROUP_IDS' });
     return { message: `❌ ${game} can't start until an Apply is run in the Hyveon app.` };
   }
-  const securityGroups = [sharedGroup, GAME_SECURITY_GROUP_IDS[game]!];
+  const securityGroups = [sharedGroup, gameGroup];
 
   const doc = getDocClient();
   type Launch = { message: string; taskArn?: string };

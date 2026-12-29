@@ -343,7 +343,7 @@ function makeService(opts: {
   configCacheInvalidator?: ReturnType<typeof makeConfigCacheInvalidator>;
   gameTaskLookup?: ReturnType<typeof makeGameTaskLookup>;
   engine?: ReturnType<typeof makeEngine>;
-  deployedOutputs?: StackOutputs | null;
+  deployedOutputs?: StackOutputs | null | Error;
 }): PulumiService {
   const runRecordPersister = opts.runRecordPersister ?? makeRunRecordPersister();
   const remoteFileStore = opts.remoteFileStore ?? makeRemoteFileStore();
@@ -362,7 +362,10 @@ function makeService(opts: {
     }),
     engine,
   );
-  vi.spyOn(service, 'getStackOutputs').mockResolvedValue(opts.deployedOutputs ?? null);
+  const { deployedOutputs = null } = opts;
+  const readOutputs = vi.spyOn(service, 'getStackOutputsStrict');
+  if (deployedOutputs instanceof Error) readOutputs.mockRejectedValue(deployedOutputs);
+  else readOutputs.mockResolvedValue(deployedOutputs);
   return service;
 }
 
@@ -657,7 +660,7 @@ describe('PulumiService.apply pre-flight marker (issue #399)', () => {
 
 /** Arranges an apply against a deployed stack: its `outputs`, the games the configuration being applied declares, and each game's task state. */
 function arrangeDeployedApply(opts: {
-  outputs: StackOutputs | null;
+  outputs: StackOutputs | null | Error;
   declared: string[];
   running?: string[];
   unreadable?: string[];
@@ -741,6 +744,15 @@ describe('PulumiService.apply running-game check', () => {
       error: 'ecs down',
     });
     expect(up).toHaveBeenCalledTimes(1);
+  });
+
+  // @spec IAC-RUN-GATE-020
+  it('should refuse before taking the lock when the deployed stack outputs cannot be read', async () => {
+    const { apply, up, runLockService } = arrangeDeployedApply({ outputs: new Error('state timeout'), declared: ['minecraft'] });
+
+    await expect(apply()).rejects.toThrow('Could not read the deployed stack to check for running games: state timeout');
+    expect(runLockService.createRun).not.toHaveBeenCalled();
+    expect(up).not.toHaveBeenCalled();
   });
 });
 

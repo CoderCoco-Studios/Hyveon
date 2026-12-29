@@ -169,6 +169,29 @@ const FULL_OUTPUT_MAP: OutputMap = {
 };
 
 // @spec IAC-ENGINE-OUT-001
+describe('PulumiService.getStackOutputsStrict', () => {
+  /** A workspace whose stack fails its outputs read and reports `updates` as its history. */
+  function makeUnreadableWorkspace(updates: object[]): PulumiWorkspaceService {
+    const stack = { outputs: vi.fn().mockRejectedValue(new Error('state timeout')), history: vi.fn().mockResolvedValue(updates) };
+    const workspace: Partial<PulumiWorkspaceService> = { getOrCreateStack: vi.fn().mockResolvedValue(stack) };
+    return workspace as PulumiWorkspaceService;
+  }
+
+  // @spec IAC-RUN-GATE-020
+  it('should reject when the outputs of a stack with update history cannot be read', async () => {
+    const service = makeService(makeUnreadableWorkspace([{ version: 1 }]), makeStore(FULLY_CONFIGURED));
+
+    await expect(service.getStackOutputsStrict()).rejects.toThrow('state timeout');
+  });
+
+  // @spec IAC-RUN-GATE-019
+  it('should return null when the outputs cannot be read but the stack was never updated', async () => {
+    const service = makeService(makeUnreadableWorkspace([]), makeStore(FULLY_CONFIGURED));
+
+    await expect(service.getStackOutputsStrict()).resolves.toBeNull();
+  });
+});
+
 describe('PulumiService.getStackOutputs', () => {
   it('should return null without calling PulumiWorkspaceService when no state bucket is bootstrapped', async () => {
     const workspace = makeWorkspace(FULL_OUTPUT_MAP);

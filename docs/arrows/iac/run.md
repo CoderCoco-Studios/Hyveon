@@ -17,7 +17,7 @@ The run lifecycle works end to end through the IaC page and history, and `partia
 - `docs/intent/iac/run/run-design.md`
 
 ### EARS
-- `docs/intent/iac/run/run-specs.md` (140 specs)
+- `docs/intent/iac/run/run-specs.md` (141 specs)
 
 ### Tests
 - **cloud-aws**: `app/packages/cloud-aws/src/AwsRunRecordStore.test.ts`
@@ -36,7 +36,7 @@ The run lifecycle works end to end through the IaC page and history, and `partia
 - **web (test support)**: `app/packages/web/e2e/integration-specs/support/iac-ctx.ts`, `app/packages/web/e2e/pages/IacPage.ts`, `app/packages/web/e2e/pages/IacHistoryPage.ts`
 
 ### Cited from other leaves
-- `app/packages/desktop-main/src/services/PulumiService.ts` (`iac/engine`): the 8-gate apply (`apply` at `:1988`), preview (`:1468`), pre-flight marker and partial-apply detection, destroy token (`mintDestroyConfirmationToken` at `:2810`), rollback (`resolveRollbackTarget` at `:3457`, `confirmRollback` at `:3656`), stale Pulumi-lock clear, and env redaction (`:1427`). Run's EARS will cite this file heavily.
+- `app/packages/desktop-main/src/services/PulumiService.ts` (`iac/engine`): the 8-gate apply (`apply` at `:2330`), preview (`:1691`), pre-flight marker and partial-apply detection, destroy token (`mintDestroyConfirmationToken` at `:3093`), rollback (`resolveRollbackTarget` at `:3734`, `confirmRollback` at `:4022`), stale Pulumi-lock clear, and env redaction (`:1635`). Run's EARS will cite this file heavily.
 - `app/packages/desktop-main/src/services/PulumiLockRecovery.ts` (`iac/engine`): Pulumi backend lock classification behind `iac.lock.clear`.
 - `app/packages/shared/src/cloud.ts` (`game-runtime/task-and-dns`): the `RunRecordStore` interface `AwsRunRecordStore` implements.
 - `app/packages/desktop-main/src/modules/cloud-provider.module.ts` (`operator-app/desktop-shell`): binds the run-record store; `:174-175` resolves the runs table with the pre-apply fallback.
@@ -74,7 +74,7 @@ The run lifecycle works end to end through the IaC page and history, and `partia
 | Operator cancel | `IAC-RUN-CANCEL-001` to `IAC-RUN-CANCEL-006` | 6 | 0 | 0 |
 | Plan submission and the IaC page | `IAC-RUN-PLAN-001` to `IAC-RUN-PLAN-010` | 10 | 0 | 0 |
 | Approval | `IAC-RUN-APPR-001` to `IAC-RUN-APPR-007` | 7 | 0 | 0 |
-| Apply gate | `IAC-RUN-GATE-001` to `IAC-RUN-GATE-019` | 19 | 0 | 0 |
+| Apply gate | `IAC-RUN-GATE-001` to `IAC-RUN-GATE-020` | 20 | 0 | 0 |
 | Partial apply | `IAC-RUN-PART-001` to `IAC-RUN-PART-005` | 5 | 0 | 0 |
 | Destroy | `IAC-RUN-DSTR-001` to `IAC-RUN-DSTR-014` (no `-013`) | 13 | 0 | 0 |
 | Run history and listing | `IAC-RUN-HIST-001` to `IAC-RUN-HIST-009` | 9 | 0 | 0 |
@@ -83,7 +83,7 @@ The run lifecycle works end to end through the IaC page and history, and `partia
 | IPC surface and streaming | `IAC-RUN-IPC-001` to `IAC-RUN-IPC-009` | 9 | 0 | 0 |
 | Integration coverage | `IAC-RUN-ITEST-001` to `IAC-RUN-ITEST-010` (no `-005`, `-007`) | 8 | 0 | 0 |
 
-**Summary:** 140 of 140 active specs implemented; 0 deferred; 0 gaps.
+**Summary:** 141 of 141 active specs implemented; 0 deferred; 0 gaps.
 
 ## Key Findings
 

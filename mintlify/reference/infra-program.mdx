@@ -107,7 +107,7 @@ AWS does not charge for security groups. Each holds up to 60 inbound rules by de
 
 The program exports the groups as the `gameSecurityGroupIds` stack output (game name → group ID). The desktop app reads it to start a game, and the followup Lambda gets the same map in its `GAME_SECURITY_GROUP_IDS` environment variable. A game missing from the map is refused at start with a message to run Apply, because its task would run with every port closed.
 
-**Upgrading:** a stack applied by a build without per-game groups has no `gameSecurityGroupIds` output, so `PulumiService` projects `null` and the desktop app keeps launching games with the shared group alone. The first apply after upgrading creates the per-game groups and empties the shared one, which would cut off a running game, so that apply is refused while any deployed game is running. Stop the games, apply, then start them again.
+**Upgrading:** a stack applied by a build without per-game groups has no `gameSecurityGroupIds` output, so `PulumiService` projects `null` and the desktop app keeps launching games with the shared group alone. The first apply after upgrading creates the per-game groups and empties the shared one, which would cut off a running game, so that apply is refused while any deployed game is running. Stop the games, apply, then start them again. If that first apply fails part-way, don't start a game until a later apply succeeds, because the shared group may already be empty.
 
 ## Health-check network confinement
 

@@ -286,7 +286,8 @@ export function defineSecurityGroups(args: DefineSecurityGroupsArgs): SecurityGr
     opts,
   );
 
-  const games: Record<string, aws.ec2.SecurityGroup> = {};
+  // Null prototype, so a legacy game named `__proto__` still becomes an entry.
+  const games = Object.create(null) as Record<string, aws.ec2.SecurityGroup>;
   for (const [game, config] of Object.entries(gameServers)) {
     // The `game-` segment keeps a game named e.g. "efs" clear of the stack-wide groups.
     const name = `${projectName}-game-${game}-sg`;

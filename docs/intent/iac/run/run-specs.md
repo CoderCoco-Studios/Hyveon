@@ -107,6 +107,7 @@ EARS requirements for prefix `IAC-RUN`, the run-lifecycle leaf described in `doc
 - [x] **IAC-RUN-GATE-017**: If a game present in the deployed `gameSecurityGroupIds` is absent from the configuration being applied and is `starting` or `running`, then the system shall refuse the apply in the same way as IAC-RUN-GATE-016.
 - [x] **IAC-RUN-GATE-018**: While the deployed `gameSecurityGroupIds` is a map, a running game that the configuration being applied still declares shall not block the apply.
 - [x] **IAC-RUN-GATE-019**: If the stack has no outputs, or a game's running state cannot be read, then the running-game check shall not refuse the apply on that account, and shall log a warning naming the game whose state could not be read.
+- [x] **IAC-RUN-GATE-020**: If the stack has an update history but its outputs cannot be read, then the system shall refuse the apply before acquiring the durable apply lock, because the games it could break are unknown.
 
 ## Partial apply
 

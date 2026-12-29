@@ -126,6 +126,7 @@ describe('FollowupLambda: start', () => {
   // @spec DISCORD-RUN-018
   it.each([
     ['has no entry for the game', JSON.stringify({ palworld: 'sg-palworld' })],
+    ['has an empty entry for the game', JSON.stringify({ satisfactory: '' })],
     ['is missing', undefined],
     ['is malformed', '{not json'],
   ])('should refuse without RunTask, log why and ask for an Apply when GAME_SECURITY_GROUP_IDS %s', async (_case, value) => {
