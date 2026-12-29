@@ -504,7 +504,7 @@ then electron-builder, which produces these outputs in `release/`:
 | Platform | Output |
 |---|---|
 | Windows | `release/Hyveon-Setup.exe` (NSIS installer) |
-| macOS | `release/Hyveon-arm64.dmg` (DMG image) and `release/Hyveon-arm64.zip` |
+| macOS | `release/Hyveon-<arch>.dmg` (DMG image) and `release/Hyveon-<arch>.zip`, where `<arch>` is the build architecture, such as `arm64` |
 | Linux | `release/Hyveon.AppImage` (AppImage) |
 
 macOS builds both a `.dmg` (the distributed installer) and a `.zip` —
