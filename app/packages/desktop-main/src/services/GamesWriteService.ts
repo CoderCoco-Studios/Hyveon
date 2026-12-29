@@ -6,7 +6,7 @@
  *  1. Validate the proposed entry via `validateGameServer()` (skipped for
  *     `deleteGame`, which has no config to validate), using the current
  *     declared `gameServers` list (`DeploymentConfigService.getGameServers()`) as the
- *     sibling set for the cross-game port-collision check.
+ *     sibling set for the cross-game port checks.
  *  2. Delegate the actual config mutation to `DeploymentConfigService.addGameServer()` /
  *     `updateGameServer()` / `removeGameServer()`, forwarding
  *     `expectedVersionId` so the S3-mode conditional-put guard is honoured.
@@ -152,7 +152,7 @@ export class GamesWriteService {
     }
 
     // Duplicate-name check first: validateGameServer has no such rule
-    // (checkPortCollisions explicitly skips self-name comparisons), so
+    // (the cross-game checks skip self-name comparisons), so
     // without this a duplicate `payload.name` was only ever caught later by
     // `addGameServer()` throwing — by which point resolveHealthCheckAuthSecret
     // below would already have overwritten the EXISTING game's live secret
@@ -169,7 +169,7 @@ export class GamesWriteService {
     // Structural pass first, against a placeholder-secretArn preview that
     // performs no Secrets Manager call — see resolveHealthCheckAuthSecret's
     // doc comment for why the AWS-mutating call must not run until this
-    // (port collisions, cpu/memory pairing, etc.) has already succeeded.
+    // (port conflicts, cpu/memory pairing, etc.) has already succeeded.
     const structuralPreview = this.previewResolvedHealthCheckAuth(payload.config, null);
     const structuralValidation = validateGameServer(payload.name, structuralPreview, siblings);
     if (!structuralValidation.success) {
@@ -254,7 +254,7 @@ export class GamesWriteService {
     // Structural pass first, against a placeholder-secretArn preview that
     // performs no Secrets Manager call — see resolveHealthCheckAuthSecret's
     // doc comment for why the AWS-mutating call must not run until this
-    // (port collisions, cpu/memory pairing, etc.) has already succeeded.
+    // (port conflicts, cpu/memory pairing, etc.) has already succeeded.
     const structuralPreview = this.previewResolvedHealthCheckAuth(payload.config, before);
     const structuralValidation = validateGameServer(payload.name, structuralPreview, siblings);
     if (!structuralValidation.success) {
@@ -481,7 +481,7 @@ export class GamesWriteService {
   /**
    * Pure, non-mutating preview of what {@link resolveHealthCheckAuthSecret}
    * would eventually produce, used to run `validateGameServer`'s structural/
-   * business-rule checks (port collisions, cpu/memory pairing, etc. — rules
+   * business-rule checks (port conflicts, cpu/memory pairing, etc. — rules
    * that have nothing to do with `auth` itself) *before* any Secrets Manager
    * call happens.
    *

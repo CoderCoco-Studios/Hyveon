@@ -136,3 +136,67 @@ export function findWebPortCollisions(config: DeploymentConfig): string[] {
   }
   return messages;
 }
+
+/** A non-blocking note about one port row; `path` is `ports[N]`, the same scheme validation issues use. */
+export interface PortVisibilityWarning {
+  /** Path of the port row the warning belongs to. */
+  path: string;
+  /** Operator-facing text. */
+  message: string;
+}
+
+/**
+ * Structural minimum {@link findPortVisibilityWarnings} reads. Looser than
+ * {@link GameServerPort} so wizard drafts (`container: number | null`) can be checked as they are typed.
+ */
+type VisibilityPort = Pick<GameServerPort, 'protocol' | 'visibility'> & { container: number | null };
+
+// @spec GAME-PORT-016, GAME-PORT-017
+/**
+ * Finds ports a game shares with another game at a different visibility. The security group is shared
+ * and its rules union, so such a port is open to the internet for both games.
+ *
+ * @param name - The game being added or edited; skipped in `otherGames`.
+ * @param ports - That game's port rows. Rows with no container yet are skipped.
+ * @param otherGames - The declared games to compare with.
+ * @returns At most one warning per row, naming every game whose visibility differs.
+ */
+export function findPortVisibilityWarnings(
+  name: string,
+  ports: readonly VisibilityPort[],
+  otherGames: readonly { name: string; ports: readonly VisibilityPort[] }[],
+): PortVisibilityWarning[] {
+  const warnings: PortVisibilityWarning[] = [];
+  ports.forEach((port, index) => {
+    if (port.container === null) {
+      return;
+    }
+    const protocol = port.protocol.toLowerCase();
+    const isPublic = (port.visibility ?? 'public') === 'public';
+    const opposite = isPublic ? 'internal' : 'public';
+    const games = otherGames
+      .filter(
+        (other) =>
+          other.name !== name &&
+          other.ports.some(
+            (candidate) =>
+              candidate.container === port.container &&
+              candidate.protocol.toLowerCase() === protocol &&
+              (candidate.visibility ?? 'public') === opposite,
+          ),
+      )
+      .map((other) => `"${other.name}"`)
+      .join(', ');
+    if (games === '') {
+      return;
+    }
+    const label = `Port ${port.container}/${protocol}`;
+    warnings.push({
+      path: `ports[${index}]`,
+      message: isPublic
+        ? `${label} is VPC-only in ${games}. All games share one firewall, so making it public here also opens it to the internet for ${games}.`
+        : `${label} is public in ${games}. All games share one firewall, so it stays open to the internet for this game too.`,
+    });
+  });
+  return warnings;
+}

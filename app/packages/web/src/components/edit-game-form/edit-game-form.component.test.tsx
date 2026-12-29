@@ -34,7 +34,7 @@ function renderForm(ui: ReactElement): RenderResult {
 /**
  * Stub for the `@/api.service.js` module: `games()` backs the
  * other-declared-games fetch the form fires on mount (used for the
- * cross-game port-collision check), and `updateGame()` backs the "Save
+ * cross-game port checks), and `updateGame()` backs the "Save
  * changes" button. Both are reset to a "happy" default in `beforeEach` and
  * overridden per test.
  */
@@ -82,14 +82,15 @@ describe('EditGameForm', () => {
     apiMock.updateGame.mockReset();
   });
 
-  it('should still apply the cross-game port-collision check after StrictMode double-invokes the mount effect', async () => {
+  // @spec GAME-PORT-016
+  it('should warn about another game keeping a shared port VPC-only, and still allow saving, after StrictMode double-invokes the mount effect', async () => {
     apiMock.games.mockResolvedValue({
       games: [
         {
           name: 'othergame',
           declared: true,
           deployed: false,
-          config: sampleGame({ name: 'othergame', ports: [{ container: 25565, protocol: 'tcp' }] }),
+          config: sampleGame({ name: 'othergame', ports: [{ container: 25565, protocol: 'tcp', visibility: 'internal' }] }),
         },
       ],
     });
@@ -100,7 +101,16 @@ describe('EditGameForm', () => {
       </StrictMode>,
     );
 
-    expect(await screen.findByText(/collides with existing game "othergame"/i)).toBeInTheDocument();
+    expect(await screen.findByText(/VPC-only in "othergame"/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  // @spec GAME-PORT-018
+  it.each(['IPC unavailable', ''])('should say that port visibility was not compared when loading the other games fails with "%s"', async (message) => {
+    apiMock.games.mockRejectedValue(new Error(message));
+    renderForm(<EditGameForm game={sampleGame()} />);
+
+    expect(await screen.findByText(new RegExp(`Could not load the other games: ${message || 'unknown error'}\\..*visibility`))).toBeInTheDocument();
   });
 
   // @spec GAME-RES-005, GAME-ENV-004

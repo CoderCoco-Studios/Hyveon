@@ -424,17 +424,20 @@ describe('validateGameServer', () => {
       }
     });
 
-    it('should reject a proposed port that collides with an existing game server', () => {
-      const existing = makeExisting({ name: 'valheim', ports: [{ container: 25565, protocol: 'tcp' }] });
+    it.each([
+      ['tcp', undefined, undefined],
+      ['udp', undefined, undefined],
+      ['udp', 'public', 'internal'],
+      ['udp', 'internal', undefined],
+      ['icmp', undefined, 'internal'],
+    ] as const)('should accept a %s port another game declares (existing visibility %s, proposed %s)', (protocol, theirs, ours) => {
+      const existing = makeExisting({ name: 'valheim', ports: [{ container: 27, protocol, visibility: theirs }] });
       const result = validateGameServer(
         'minecraft',
-        makeProposed({ ports: [{ container: 25565, protocol: 'tcp' }] }),
+        makeProposed({ ports: [{ container: 27, protocol, visibility: ours }] }),
         [existing],
       );
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.issues.some((i) => i.path === 'ports[0]' && i.message.includes('valheim'))).toBe(true);
-      }
+      expect(result.success).toBe(true);
     });
 
     it('should not collide with itself when re-validating an already-declared game under its own name', () => {
@@ -466,45 +469,13 @@ describe('validateGameServer', () => {
   });
 
   // @spec GAME-PORT-012
-  describe('cross-game icmp collision exemption', () => {
+  describe('icmp entries shared across games', () => {
     it('should allow the same icmp entry on two games when effective visibility matches', () => {
       const existing = makeExisting({ name: 'minecraft', ports: [{ container: 8, protocol: 'icmp' }] });
       const result = validateGameServer('valheim', makeProposed({ ports: [{ container: 8, protocol: 'icmp' }] }), [
         existing,
       ]);
       expect(result.success).toBe(true);
-    });
-
-    it('should reject the same icmp entry across games with conflicting visibility, naming both games', () => {
-      const existing = makeExisting({
-        name: 'minecraft',
-        ports: [{ container: 8, protocol: 'icmp', visibility: 'internal' }],
-      });
-      const result = validateGameServer('valheim', makeProposed({ ports: [{ container: 8, protocol: 'icmp' }] }), [
-        existing,
-      ]);
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(
-          result.issues.some(
-            (i) => i.message.includes('minecraft') && i.message.includes('valheim') && i.message.includes('visibility'),
-          ),
-        ).toBe(true);
-      }
-    });
-
-    it('should name the remove-then-re-add workaround in the visibility-conflict message', () => {
-      const existing = makeExisting({
-        name: 'minecraft',
-        ports: [{ container: 8, protocol: 'icmp', visibility: 'internal' }],
-      });
-      const result = validateGameServer('valheim', makeProposed({ ports: [{ container: 8, protocol: 'icmp' }] }), [
-        existing,
-      ]);
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.issues.some((i) => i.message.includes('remove this icmp port from one game'))).toBe(true);
-      }
     });
 
     it('should still reject a duplicate icmp entry declared twice within a single game', () => {
@@ -678,17 +649,14 @@ describe('validateGameServer', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should still reject an extra colliding with another game public port', () => {
+    it('should accept an extra port that another game also declares publicly', () => {
       const existing = makeExisting({ name: 'valheim', ports: [{ container: 2456, protocol: 'udp' }] });
       const result = validateGameServer(
         'game',
         makeProposed({ https: true, webPort: 30000, ports: [{ container: 2456, protocol: 'udp' }] }),
         [existing],
       );
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.issues.some((i) => i.path === 'ports[0]' && i.message.includes('valheim'))).toBe(true);
-      }
+      expect(result.success).toBe(true);
     });
 
     it('should allow two https games to share the same webPort', () => {

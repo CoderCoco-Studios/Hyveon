@@ -19,6 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import type { GameServerValidationIssue } from '@hyveon/shared/gameServerValidator';
+import { errMessage, findPortVisibilityWarnings } from '@hyveon/shared';
 import { Button } from '@/components/ui/button.component';
 import { ErrorBanner } from '@/components/error-banner.component';
 import {
@@ -78,6 +79,7 @@ export interface AddGameWizardProps {
 
 // @spec GAME-WIZ-001, GAME-WIZ-002, GAME-WIZ-003, GAME-WIZ-004, GAME-WIZ-005, GAME-WIZ-006, GAME-VALID-001, GAME-VALID-007
 // @spec GAME-VALID-009, GAME-ENV-001, GAME-ENV-008, GAME-HTTPS-013, GAME-DRAFT-009, GAME-IPC-007
+// @spec GAME-PORT-016, GAME-PORT-017, GAME-PORT-018
 /**
  * "Add game" dialog, open from mount: walks the
  * operator through the six wizard steps, and owns the `games.create` submit
@@ -128,7 +130,7 @@ export function AddGameWizard({
     if (stepBodyRef.current) stepBodyRef.current.scrollTop = 0;
   }, [stepIndex]);
 
-  // Refreshes the existing-games list (used for name/port collision checks)
+  // Refreshes the existing-games list (used for name, port and visibility checks)
   // every time the dialog opens, so a game declared in a previous session
   // is taken into account without requiring a page reload.
   useEffect(() => {
@@ -144,7 +146,7 @@ export function AddGameWizard({
       .catch((err: unknown) => {
         if (cancelled) return;
         setExistingGames([]);
-        setGamesLoadError(err instanceof Error ? err.message : String(err));
+        setGamesLoadError(errMessage(err) || 'unknown error');
       });
     return () => {
       cancelled = true;
@@ -314,8 +316,8 @@ export function AddGameWizard({
         <div ref={stepBodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
           {gamesLoadError && (
             <ErrorBanner>
-              Could not load the existing games: {gamesLoadError}. Name and port collisions with them are only checked
-              when you submit.
+              Could not load the existing games: {gamesLoadError}. Name and HTTPS port conflicts with them are only
+              checked when you submit, and port visibility could not be compared with theirs.
             </ErrorBanner>
           )}
           {affectedSteps.length > 1 && (
@@ -332,6 +334,7 @@ export function AddGameWizard({
             <NetworkingStep
               ports={draft.ports}
               issues={stepIssues}
+              warnings={findPortVisibilityWarnings(draft.name, draft.ports, existingGames)}
               onChange={(ports) => patchDraft({ ports })}
               https={draft.https}
               onHttpsChange={(https) => patchDraft({ https })}

@@ -6,7 +6,7 @@
  *  - {@link gameServerSchema} defines the entry's structure — it does NOT include `name`, since
  *    `name` is the map key, not an attribute of the entry.
  *  - {@link validateGameServer} layers cross-entry business rules that can't be expressed as a
- *    pure per-field zod refinement (port collisions against sibling entries, Fargate CPU/memory
+ *    pure per-field zod refinement (cross-game `webPort` conflicts, Fargate CPU/memory
  *    pairing, absolute paths, connect-message placeholders, HTTPS port constraints).
  *
  * Intended for both the desktop-main API (validating a proposed `DeploymentConfig.gameServers`
@@ -681,74 +681,26 @@ function portKey(port: GameServerPort): string {
   return `${port.container}/${port.protocol.toLowerCase()}`;
 }
 
-/** `visibility` with the `undefined ≡ 'public'` contract applied (see {@link GameServerPort.visibility}). */
-function effectivePortVisibility(visibility: GameServerPort['visibility']): 'public' | 'internal' {
-  return visibility ?? 'public';
-}
-
 /**
- * Detects container-port collisions both within the proposed entry's own
- * `ports` list and against every other declared `game_servers` entry (the
- * entry being re-validated, identified by `name`, is skipped so editing an
- * already-declared game doesn't collide with itself).
- *
- * `icmp` pairs are exempt from the cross-game branch of this rule: the same
- * `(container, protocol)` icmp pair is allowed on multiple games as long as
- * every declaration shares the same effective visibility, since the shared
- * security group dedupes identical icmp rules into one (see
- * `defineSecurityGroups`, `@hyveon/infra`). A visibility mismatch is still
- * rejected, naming both games. The same-game duplicate rule above (within
- * `ports` of a single entry) is unaffected and still rejects a repeated
- * icmp pair.
+ * Rejects a `container/protocol` pair declared twice in one entry's `ports`.
+ * Other games may declare the same pair: each task has its own network
+ * interface, so only {@link findPortVisibilityWarnings} looks across games.
  */
-function checkPortCollisions(
-  name: string,
-  ports: GameServerPort[],
-  existingGameServers: GameServer[],
-): GameServerValidationIssue[] {
+function checkDuplicatePorts(ports: GameServerPort[]): GameServerValidationIssue[] {
   const issues: GameServerValidationIssue[] = [];
-  const seenWithinEntry = new Map<string, number>();
+  const firstIndexByKey = new Map<string, number>();
 
   ports.forEach((port, index) => {
     const key = portKey(port);
-    const isIcmp = isIcmpProtocol(port.protocol);
-
-    const firstIndex = seenWithinEntry.get(key);
-    if (firstIndex !== undefined) {
-      issues.push({
-        path: `ports[${index}]`,
-        message: `Port ${port.container}/${port.protocol} collides with ports[${firstIndex}] in the same game server.`,
-      });
-    } else {
-      seenWithinEntry.set(key, index);
+    const firstIndex = firstIndexByKey.get(key);
+    if (firstIndex === undefined) {
+      firstIndexByKey.set(key, index);
+      return;
     }
-
-    for (const existing of existingGameServers) {
-      if (existing.name === name) {
-        continue;
-      }
-      const existingPort = existing.ports.find((candidate) => portKey(candidate) === key);
-      if (existingPort === undefined) {
-        continue;
-      }
-
-      if (isIcmp) {
-        const existingVisibility = effectivePortVisibility(existingPort.visibility);
-        const proposedVisibility = effectivePortVisibility(port.visibility);
-        if (existingVisibility !== proposedVisibility) {
-          issues.push({
-            path: `ports[${index}]`,
-            message: `Port ${port.container}/icmp on game "${name}" conflicts with existing game "${existing.name}": effective visibility must match across games for icmp entries (one is "${existingVisibility}", the other "${proposedVisibility}"). To move both games to the same visibility, remove this icmp port from one game, update the other's visibility, then re-add it matching.`,
-          });
-        }
-        continue;
-      }
-
-      issues.push({
-        path: `ports[${index}]`,
-        message: `Port ${port.container}/${port.protocol} collides with existing game "${existing.name}".`,
-      });
-    }
+    issues.push({
+      path: `ports[${index}]`,
+      message: `Port ${port.container}/${port.protocol} collides with ports[${firstIndex}] in the same game server.`,
+    });
   });
 
   return issues;
@@ -803,7 +755,7 @@ function checkWebPortRules(isHttps: boolean, webPort: unknown): GameServerValida
  * port 80 or 443 (reserved for the in-task Caddy sidecar), and no tcp entry
  * may duplicate `webPort`. An empty list is valid.
  *
- * Only needs `ports` to be structurally valid — like {@link checkPortCollisions},
+ * Only needs `ports` to be structurally valid — like {@link checkDuplicatePorts},
  * it's called independently of whether the rest of the entry parses, so a
  * structurally incomplete draft (e.g. the add-game wizard's Networking step,
  * reached before Storage supplies `volumes`) still gets HTTPS feedback rather
@@ -1108,8 +1060,8 @@ function checkHealthCheckRules(entry: GameServerEntryInput): GameServerValidatio
  * {@link gameServerSchema}) plus the business rules — Fargate CPU/memory
  * pairing, absolute paths for volumes/file_seeds, connect-message placeholder
  * allowlisting, HTTPS port constraints (only when `https === true`),
- * container-port collisions (within the entry itself and against every
- * other entry in `existingGameServers`), the ICMP-type range for `icmp`
+ * duplicate container ports within the entry, `webPort` clashes with
+ * other entries in `existingGameServers`, the ICMP-type range for `icmp`
  * ports on non-HTTPS games ({@link checkIcmpPortRules}), and the
  * deployment-wide 443/80/tcp reservation
  * ({@link checkReservedHttpsPortsAcrossDeployment}) that applies to every
@@ -1123,7 +1075,7 @@ function checkHealthCheckRules(entry: GameServerEntryInput): GameServerValidatio
  *   parsed JSON from an API request body).
  * @param existingGameServers - Every other already-declared `game_servers`
  *   entry (as returned by `DeploymentConfigService.getGameServers()`), used for the
- *   cross-game port-collision check.
+ *   cross-game `webPort` and 443/80 checks.
  */
 export function validateGameServer(
   name: string,
@@ -1158,7 +1110,7 @@ export function validateGameServer(
     .array(rawGameServerPortSchema)
     .safeParse(isRecord(proposed) ? proposed['ports'] : undefined);
   if (portsResult.success) {
-    issues.push(...checkPortCollisions(name, portsResult.data, existingGameServers));
+    issues.push(...checkDuplicatePorts(portsResult.data));
     if (isHttps) {
       issues.push(...checkHttpsPortRules(portsResult.data, webPort));
     } else {

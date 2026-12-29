@@ -147,15 +147,10 @@ export function dedupedDirectGamePorts(gameServers: Record<string, GameServerCon
  * Deduplicated set of container port/protocol pairs across every
  * game server (HTTPS games contribute their extra `ports`, never
  * `webPort`) whose {@link GameServerPort.visibility} is exactly
- * `'internal'` — the counterpart to {@link dedupedDirectGamePorts}. Ports
- * cannot appear in both functions' results on the validated write path:
- * `checkPortCollisions` (`@hyveon/shared`'s `gameServerValidator.ts`) already
- * rejects two games, or two ports within one game, declaring the same
- * `(port, protocol)` pair, so a given key can only ever carry one
- * `visibility` value there — but a hand-edited `deployment-config.json` is
- * not re-validated on read, so that file could in principle declare the same
- * `(port, protocol)` pair twice with different `visibility` values; this
- * function's `Map`-based dedup then keeps whichever entry it sees first.
+ * `'internal'` — the counterpart to {@link dedupedDirectGamePorts}. A pair
+ * that one game declares public and another internal appears in both results;
+ * the rules union, so it is open to the internet for both games. The wizard
+ * and edit form warn about that (`findPortVisibilityWarnings`, `@hyveon/shared`).
  *
  * @param gameServers - The configured game-server map to derive ports from.
  * @returns The deduplicated internal port/protocol pairs, in first-seen order.

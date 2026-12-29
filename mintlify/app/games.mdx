@@ -113,12 +113,14 @@ Selecting `ICMP` for a row relabels the numeric field **ICMP type** instead of *
 
 An `icmp` entry cannot be combined with `https: true` on the same game — the existing rule that a port on an HTTPS game must be `tcp` or `udp` still applies (see below), so switching a game to HTTPS with an ICMP row declared blocks the step.
 
-Two collision checks run continuously:
+Listing the same port twice in one game is a hard block: `Port 25565/tcp collides with ports[0] in the same game server.`
 
-- Against the other ports in this same game: `Port 25565/tcp collides with ports[0] in the same game server.`
-- Against every other declared game: `Port 25565/tcp collides with existing game "minecraft".`
+Different games **can** use the same port, even while both are running, because each game runs with its own IP address and hostname. All games do share one firewall, though, so a port that is `Public` in one game and `VPC-only` in another is open to the internet for both. The row shows an amber warning when that applies, and you can still continue:
 
-Both are hard blocks. The cross-game check exempts `icmp`: the same pair (e.g. `8/icmp`) is allowed on more than one game as long as every declaration shares the same effective visibility — the security group dedupes identical `icmp` rules into one, so there's nothing to collide over. A visibility mismatch is still rejected, naming both games: `Port 8/icmp on game "minecraft" conflicts with existing game "palworld": effective visibility must match across games for icmp entries (one is "public", the other "internal").` A repeated `icmp` pair within the *same* game still hits the first (same-game) check above. Note that zero ports is technically allowed by the wizard — you can advance without adding any — but a server with no declared ports will not be reachable.
+- You choose `Public` and another game has it as `VPC-only`: `Port 7777/udp is VPC-only in "satisfactory". All games share one firewall, so making it public here also opens it to the internet for "satisfactory".`
+- You choose `VPC-only` and another game has it as `Public`: `Port 7777/udp is public in "satisfactory". All games share one firewall, so it stays open to the internet for this game too.`
+
+This applies to `ICMP` rows as well. Note that zero ports is technically allowed by the wizard — you can advance without adding any — but a server with no declared ports will not be reachable.
 
 Below the port rows, an **Enable HTTPS (Caddy sidecar)** checkbox sets the game's `https` flag. Checking it shows an amber warning: enabling HTTPS opens ports 443 and 80 to the internet for the **whole stack**, not only this game; the web port is not directly reachable from outside (it is reached through the sidecar on 443); additional ports follow their own visibility; and on first boot the task performs a Let's Encrypt (ACME) issuance, which requires the game's hostname to resolve to the running task.
 
@@ -282,7 +284,7 @@ On the Review step, Submit is disabled unless the whole draft is clean.
 
 If the server rejects the submission, the dialog stays open with your draft intact and jumps to the earliest step that has a problem, with the message rendered against the offending field. When the problems span more than one step, a banner above the step lists every affected step so you can visit each one.
 
-The wizard checks name and port collisions against the games already declared. If that list cannot be loaded, a banner at the top of the dialog says so and those collisions are only caught when you submit.
+The wizard compares the name and ports with the games already declared. If that list cannot be loaded, a banner at the top of the dialog says so: name and HTTPS port conflicts are then only caught when you submit, and mixed port visibility is not checked at all.
 
 ### Draft autosave
 
@@ -491,7 +493,7 @@ Above the save button:
 > Saving only updates `deployment-config.json` — visit **Infrastructure** to
 > apply this change to the live server.
 
-**Save changes** writes the versioned JSON configuration object (`deployment-config.json`, in your S3 configuration bucket) and returns you to the read-only view with the new values — it does **not** touch AWS by itself. A separate plan/apply run from the [Infrastructure](/app/infrastructure) page is still required to make the change live, the same as adding a game. Ports declared in this form are checked against every *other* game, so a game never collides with itself.
+**Save changes** writes the versioned JSON configuration object (`deployment-config.json`, in your S3 configuration bucket) and returns you to the read-only view with the new values — it does **not** touch AWS by itself. A separate plan/apply run from the [Infrastructure](/app/infrastructure) page is still required to make the change live, the same as adding a game. Ports declared in this form are compared with every *other* game's, with the same visibility warning as the wizard; if the other games cannot be loaded, a banner says so.
 
 ## Removing a game
 
