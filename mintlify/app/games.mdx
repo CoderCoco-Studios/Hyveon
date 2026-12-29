@@ -501,6 +501,8 @@ Above the save button:
 > resources stay live until an operator applies the change from the
 > **Infrastructure** page.
 
+Stop the game before you apply the removal: an apply that removes a running game is [refused](/app/infrastructure#when-a-running-game-blocks-the-apply).
+
 Below the text is a single input whose placeholder is the game's own name. You must type the game name **exactly** — the match is case-sensitive and untrimmed — before the **Remove game** button becomes clickable.
 
 On success you get `minecraft removed from deployment-config.json` and are returned to the games list, where the game now shows as **Undeclared** until you run a plan and apply.

@@ -145,7 +145,7 @@ Hyveon also refuses an apply that would break a game that is still running, and 
 - **The first apply after upgrading from a version where all games shared one firewall.** That apply moves every game's open ports to a firewall of its own, which would disconnect a running game. Stop your games, apply, then start them again.
 - **You removed a game that is still running.** AWS can't delete the game's firewall while its server is using it.
 
-Changing a game that is running doesn't block the apply. If Hyveon can't check whether a game is running, it logs a warning and applies anyway, so a failed check can't stop you from repairing your infrastructure.
+After that first apply, changing a game that is running doesn't block the apply. If Hyveon can't check whether a game is running, it logs a warning and applies anyway, so a failed check can't stop you from repairing your infrastructure.
 
 On success you get a green panel reading **Apply complete.** with a **View
 dashboard** link, plus a toast.

@@ -41,6 +41,8 @@ an edit to "starting …", and finally (1–5 min later) a green
 
 If a start for that game is already underway, from the desktop app or another `/server-start`, the reply is "A start for `{game}` is already in progress." and nothing is launched. The lease lasts 120 seconds, so a Stop followed by a Start inside that window gets the same reply.
 
+If the reply is "`{game}` can't start until an Apply is run in the Hyveon app.", the game was added or the bot updated without applying the infrastructure change. Ask whoever runs the Hyveon app to apply it.
+
 Behind the scenes: interactions Lambda verifies the signature and kicks off
 the followup Lambda; followup first takes a 120-second per-game start lease
 (the same one a desktop Start takes), then runs ECS `RunTask` and writes a 15-minute

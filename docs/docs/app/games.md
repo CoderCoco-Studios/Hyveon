@@ -762,6 +762,8 @@ is still required to make the change live, the same as adding a game. Ports decl
 > resources stay live until an operator applies the change from the
 > **Infrastructure** page.
 
+Stop the game before you apply the removal: an apply that removes a running game is [refused](/app/iac#when-a-running-game-blocks-the-apply).
+
 Below the text is a single input whose placeholder is the game's own name. You
 must type the game name **exactly** — the match is case-sensitive and
 untrimmed — before the **Remove game** button becomes clickable.

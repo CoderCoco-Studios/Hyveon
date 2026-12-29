@@ -142,7 +142,7 @@ never speaks HTTP to this process.
 - **`AwsModule`** — imports `ConfigModule`, `CloudProviderModule`,
   `ElectronStoreModule`, and `DeploymentConfigModule` (re-exporting the first
   two); provides and exports `Ec2Service`, `EcsService`,
-  `LogsService`, `CostService`, `SchedulerService`, `FileManagerService`. The
+  `LogsService`, `CostService`, `SchedulerService`, `PublicIpService`, `FileManagerService`, and the `GAME_TASK_LOOKUP` token (bound to `EcsService`). The
   `ElectronStoreModule` import lets `Ec2Service`/`EcsService` inject
   `ElectronStoreService` to resolve AWS credentials for their own raw
   `EC2Client`/`ECSClient`; the `DeploymentConfigModule` import lets
@@ -189,8 +189,7 @@ never speaks HTTP to this process.
   the plan/apply/destroy/rollback + `getStackOutputs()` engine service. It
   deliberately does **not** import
   `RunRecordModule`, `CloudProviderModule`, or `DeploymentConfigModule` — those would
-  close a native-ESM module cycle through `ConfigModule` — so `PulumiService`
-  resolves `RUN_RECORD_PERSISTER`, `REMOTE_FILE_STORE`, and the `DeploymentConfigService`
+  close a native-ESM module cycle through `ConfigModule` — so `PulumiService` resolves `RUN_RECORD_PERSISTER`, `REMOTE_FILE_STORE`, `GAME_TASK_LOOKUP` (the running-game check before an apply), and the `DeploymentConfigService`
   it needs at call time via `ModuleRef.get(token, { strict: false })` instead
   of constructor injection.
 - **`WizardModule`** — imports `ElectronStoreModule`, `ConfigModule`, and
@@ -290,7 +289,7 @@ channels; `window.hyveon.window` carries only `platform`.
   `CLOUD_PROVIDER` token (a `CloudProvider` implementation from
   `@hyveon/cloud-aws`) rather than instantiating an `@aws-sdk/client-ecs`
   client directly.
-  A Start also takes a 120 s DynamoDB start lease (`LAUNCH#{game}`) in the Discord table (`outputs.discordTableName`, passed through `buildProviderConfig`) via `startWithLease`, shared with the Discord followup Lambda, so a desktop Start and a `/server-start` launch at most one task; an overlapping start is refused with `"A start for {game} is already in progress."`, and a start while a file upload into the game's volumes holds the lease is refused with `"An upload into {game} is in progress. Wait for it to finish or cancel it, then start the server."`.
+  A Start launches the task with the shared security group and the game's own one from `gameSecurityGroupIds`, and is refused with `"{game} has no firewall in the deployed infrastructure. Run Apply on the IaC page first."` when the deployed stack has none for that game. It also takes a 120 s DynamoDB start lease (`LAUNCH#{game}`) in the Discord table (`outputs.discordTableName`, passed through `buildProviderConfig`) via `startWithLease`, shared with the Discord followup Lambda, so a desktop Start and a `/server-start` launch at most one task; an overlapping start is refused with `"A start for {game} is already in progress."`, and a start while a file upload into the game's volumes holds the lease is refused with `"An upload into {game} is in progress. Wait for it to finish or cancel it, then start the server."`.
   `Ec2Service` / `LogsService` / `SchedulerService` still call the AWS SDK v3 clients (EC2, CloudWatch Logs, EventBridge Scheduler) directly, since those aren't yet behind a cloud-agnostic contract.
   `FileManagerService` composes `EcsService`/`Ec2Service`/`SchedulerService`
   rather than calling any SDK client itself. `CostService` is pure

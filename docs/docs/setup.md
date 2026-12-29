@@ -678,5 +678,7 @@ owning game is removed.
 | Discord rejects the interactions URL with "invalid interactions endpoint URL" | Public key in Secrets Manager doesn't match Discord's | Re-copy the Application Public Key from the Developer Portal and Save. |
 | `/server-*` slash commands don't appear in Discord | Per-guild registration not done | Guilds tab → **Register commands** next to the guild ID. |
 | `/server-start` says "You don't have permission" | Your user/role isn't in admins or per-game permissions, or the `start` action isn't ticked | Admins tab or Per-Game Permissions tab, then retry. |
+| Apply is refused because games are still running | The apply would cut off or delete the firewall of a running game | Stop the games the message names, then apply again. See [When a running game blocks the apply](/app/iac#when-a-running-game-blocks-the-apply). |
+| Start fails with "has no firewall in the deployed infrastructure" | The game was added but the change hasn't been applied | Run an apply from the Infrastructure page, then start it again. |
 | Task reaches RUNNING but DNS never updates | update-dns Lambda errored; EventBridge rule might be disabled | Check the Lambda's CloudWatch logs; verify the EventBridge rule is enabled. |
 | Watchdog stops tasks too aggressively | High minimum-bytes-per-second threshold (traffic below it counts as idle), short check interval, or few idle checks configured | Tune the three knobs via Settings → **General** ("Watchdog tuning") and re-apply. |
