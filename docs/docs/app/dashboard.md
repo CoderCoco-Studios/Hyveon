@@ -224,8 +224,6 @@ The top bar doubles as the app's window title bar — drag any empty area of it 
 
 Note that the underlying per-game cost estimates (`costs.estimate`) are
 fetched at app start, when you open the Costs page, and when a status poll sees a game added or removed by an apply, not on every 20-second cycle — see
-[The KPI strip](#the-kpi-strip) above. The **Current run rate** and
-**Est. month cap** tiles still change every poll, though, since they're
-recomputed from the current run state each time. The pending-changes banner
+[The KPI strip](#the-kpi-strip) above. **Current run rate** also follows which games are running, so it can change on any poll. **Est. month cap** depends only on the estimates and the number of days in the month. The pending-changes banner
 has its own separate cadence — see
 [The pending-changes banner](#the-pending-changes-banner) above.

@@ -83,7 +83,7 @@ EARS requirements for prefix `RT-TASK`; design in `docs/intent/game-runtime/task
 
 - [x] **RT-TASK-UI-001**: The `GameStatusProvider` (mounted above the router) shall poll `games.status` on every route at 20 s by default, overridable at build time by `VITE_STATUS_POLL_MS` with values below 1000 ms ignored. (observed: `game-status-provider.component.tsx:22-29,82`)
 - [x] **RT-TASK-UI-002**: If a `GameStatusProvider` status poll fails, then it shall expose the error to consumers and re-throw it to the polling registry, and clear it on the next successful poll. (observed: `game-status-provider.component.tsx:66-80`)
-- [x] **RT-TASK-UI-003**: The `GameStatusProvider` shall fetch `costs.estimate` on mount, when the Costs page mounts, and when a successful status poll returns a different set of games from the previous successful poll, never on every status poll. (observed: `GameStatusProvider` `fetchStatuses`, `reloadEstimates`; `CostsPage` mount effect)
+- [x] **RT-TASK-UI-003**: The `GameStatusProvider` shall fetch `costs.estimate` on mount, when the Costs page mounts, and when a successful status poll returns a different set of games from the previous successful poll, and shall not otherwise fetch it on a status poll except to retry a failed fetch (RT-TASK-UI-017). (observed: `GameStatusProvider` `fetchStatuses`, `reloadEstimates`; `CostsPage` mount effect)
 - [x] **RT-TASK-UI-004**: If the renderer's `costs.estimate` fetch fails on the dashboard or the Costs page, then the renderer shall surface the failure to the operator rather than silently leaving estimates empty, and the next successful fetch shall clear it.
 - [x] **RT-TASK-UI-005**: When the dashboard refreshes a single game's status, the renderer shall insert that game's status if the last full poll did not include it.
 - [x] **RT-TASK-UI-006**: The dashboard game card shall enable Start only while the game is `stopped`, `not_deployed` or `error`, enable Stop only while it is `running` or `starting`, and disable both while an action is in flight. (observed: `game-card.component.tsx:150-151,240,258`)
@@ -97,6 +97,8 @@ EARS requirements for prefix `RT-TASK`; design in `docs/intent/game-runtime/task
 - [x] **RT-TASK-UI-014**: The Costs page shall display a callout linking to the static AWS Cost Explorer console home URL, with no query-string filters.
 - [x] **RT-TASK-UI-015**: The app shall render no chart, card or figure claiming to show actual historical billed spend on any page.
 - [x] **RT-TASK-UI-016**: When the operator clicks Files on a dashboard game card, the renderer shall navigate to that game's file-browser route `/games/{game}/files` with `autoStart: true` router state, rather than opening an in-page file-manager dialog. (observed: `dashboard.page.tsx:80`)
+- [x] **RT-TASK-UI-017**: While the latest `costs.estimate` fetch has failed, the `GameStatusProvider` shall fetch it again after each later successful status poll until one succeeds, without repeating the failure toast.
+- [x] **RT-TASK-UI-018**: If a `costs.estimate` fetch settles after a newer one has started, then the `GameStatusProvider` shall discard its result or failure.
 
 ## Retired IDs
 

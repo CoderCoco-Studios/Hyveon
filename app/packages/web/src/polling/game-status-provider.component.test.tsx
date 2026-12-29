@@ -152,6 +152,44 @@ describe('GameStatusProvider', () => {
     expect(apiMock.costsEstimate).toHaveBeenCalledTimes(1);
   });
 
+  // @spec RT-TASK-UI-017
+  it('should retry a failed estimate reload on later polls until it succeeds, toasting only once', async () => {
+    apiMock.costsEstimate
+      .mockResolvedValueOnce(ESTIMATES)
+      .mockRejectedValueOnce(new Error('throttled'))
+      .mockRejectedValueOnce(new Error('throttled'))
+      .mockResolvedValue({ ...ESTIMATES, totalPerHourIfAllOn: 0.2 });
+    await renderAndPollAgain([STOPPED, VALHEIM]);
+    await pollAgain([STOPPED, VALHEIM]);
+    expect(screen.getByTestId('hourly')).toHaveTextContent('0.08');
+
+    await pollAgain([STOPPED, VALHEIM]);
+    expect(screen.getByTestId('hourly')).toHaveTextContent('0.2');
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+
+    await pollAgain([STOPPED, VALHEIM]);
+    expect(apiMock.costsEstimate).toHaveBeenCalledTimes(4);
+  });
+
+  // @spec RT-TASK-UI-018
+  it('should ignore an older estimate response that arrives after a newer one', async () => {
+    let resolveOlder!: (value: typeof ESTIMATES) => void;
+    const older = new Promise<typeof ESTIMATES>((resolve) => {
+      resolveOlder = resolve;
+    });
+    apiMock.costsEstimate
+      .mockReturnValueOnce(older)
+      .mockResolvedValue({ ...ESTIMATES, totalPerHourIfAllOn: 0.2 });
+    await renderAndPollAgain([STOPPED, VALHEIM]);
+    expect(screen.getByTestId('hourly')).toHaveTextContent('0.2');
+
+    await act(async () => {
+      resolveOlder(ESTIMATES);
+      await older;
+    });
+    expect(screen.getByTestId('hourly')).toHaveTextContent('0.2');
+  });
+
   it('should throw a clear error when useGameStatus is read outside the provider', () => {
     // Suppress the intentional "consumer outside provider" exception React logs.
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
