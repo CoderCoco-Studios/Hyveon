@@ -17,12 +17,13 @@ Implemented end to end (release workflow → GitHub release feed → electron-up
 - `docs/intent/operator-app/app-update-and-release/app-update-and-release-design.md`
 
 ### EARS
-- `docs/intent/operator-app/app-update-and-release/app-update-and-release-specs.md` (93 specs)
+- `docs/intent/operator-app/app-update-and-release/app-update-and-release-specs.md` (95 specs)
 
 ### Tests
 - `app/packages/desktop-main/src/updater.test.ts`
 - `app/packages/desktop-main/src/updater-fallback.test.ts`
 - `app/test/packaging-manifest-pins.test.ts`
+- `app/test/ci-workflows.test.ts`
 
 ### Code
 
@@ -66,7 +67,7 @@ Implemented end to end (release workflow → GitHub release feed → electron-up
 5. `updater-fallback.ts`: `pickFallbackRelease` (`:49-58`) chooses the newest non-draft, non-prerelease release carrying the platform feed file; `resolveFallbackFeedUrl` queries the GitHub releases API page by page (100 per page, 10 s timeout per request).
 6. `autoUpdateSetting.ts`: IPC payload and result unions for the five `iac.settings.autoUpdate.*` channels plus `UpdateDownloadProgress` (`:12-92`).
 7. `.github/workflows/release.yml`: `release` job (`:40-317`: GitHub App token, range resolution, git-cliff changelog and bump, Claude summary, bump commit + annotated tag, or replay-mode notes rewrite), `package` matrix on the tag (`:322-370`), `publish` job (`:372-386`).
-8. `.github/actions/publish-release/action.yml`: downloads `pkg-*` and `release-notes` artifacts, creates the draft release (`:24-32`), then verifies all three `latest*.yml` feeds and `exe`/`dmg`/`zip`/`AppImage` assets (`:37-61`).
+8. `.github/actions/publish-release/action.yml`: downloads `pkg-*` and `release-notes` artifacts, creates the draft release (`:24-32`), then verifies all three `latest*.yml` feeds and `exe`/`dmg`/`zip`/`AppImage` assets, and that every file a feed lists is an asset under that name.
 9. `.github/workflows/package.yml` + `.github/actions/build-package/action.yml`: PR / merge-queue packaging gate using the same composite build steps as the release run.
 10. `cliff.toml`: changelog template with fixed group order, `chore(release):` skip (`:59`), bump rules (`:69-76`).
 11. `electron-builder.yml`: `publish: github` metadata only (`:10-18`), hand-maintained runtime `files` closure (`:20-216`), `extraResources` (`:218-242`), mac `dmg` + `zip` (zip required by MacUpdater, `:253-263`), `hardenedRuntime: false` (`:255`).
@@ -83,14 +84,14 @@ Implemented end to end (release workflow → GitHub release feed → electron-up
 | Download and install | `APP-UPDATE-DL-001` to `APP-UPDATE-DL-009` | 9 | 0 | 0 |
 | IPC channel contract | `APP-UPDATE-IPC-001` to `APP-UPDATE-IPC-009` | 9 | 0 | 0 |
 | Settings page Updates section | `APP-UPDATE-UI-001` to `APP-UPDATE-UI-009` | 9 | 0 | 0 |
-| Packaging and feed metadata | `APP-UPDATE-PKG-001` to `APP-UPDATE-PKG-008` | 6 | 0 | 2 |
+| Packaging and feed metadata | `APP-UPDATE-PKG-001` to `APP-UPDATE-PKG-009` | 9 | 0 | 0 |
 | Release workflow: trigger and range | `APP-UPDATE-REL-001` to `APP-UPDATE-REL-006` | 6 | 0 | 0 |
 | Release workflow: version bump and tag | `APP-UPDATE-BUMP-001` to `APP-UPDATE-BUMP-010` | 10 | 0 | 0 |
 | Release workflow: notes | `APP-UPDATE-NOTES-001` to `APP-UPDATE-NOTES-004` | 4 | 0 | 0 |
-| Release workflow: draft publication and replay | `APP-UPDATE-DRAFT-001` to `APP-UPDATE-DRAFT-006` | 6 | 0 | 0 |
+| Release workflow: draft publication and replay | `APP-UPDATE-DRAFT-001` to `APP-UPDATE-DRAFT-007` | 7 | 0 | 0 |
 | Install and code-signing documentation | `APP-UPDATE-DOCS-001` to `APP-UPDATE-DOCS-005` | 5 | 0 | 0 |
 
-**Summary:** 93 of 93 active specs implemented; 0 deferred; 0 gaps.
+**Summary:** 95 of 95 active specs implemented; 0 deferred; 0 gaps.
 
 ## Key Findings
 

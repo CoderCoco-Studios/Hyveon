@@ -87,6 +87,7 @@ EARS requirements for prefix `APP-UPDATE`; design in [app-update-and-release-des
 - [x] **APP-UPDATE-PKG-006**: When `build-package` reinstalls the runner's `@tailwindcss/oxide` native binding, it shall install the version the lockfile resolves. (observed)
 - [x] **APP-UPDATE-PKG-007**: The packaging manifest test shall fail when a root runtime dependency pin differs from `@hyveon/desktop-main`'s, when the root Pulumi pins differ from `@hyveon/infra`'s, or when `PULUMI_ENGINE_VERSION` differs from the root `@pulumi/pulumi` pin. (observed)
 - [x] **APP-UPDATE-PKG-008**: A check shall fail when the `electron-builder.yml` `files` list omits a runtime dependency of the packages externalized from the main bundle (`@pulumi/*`, `class-validator`, `class-transformer`, `electron-updater`). (observed)
+- [x] **APP-UPDATE-PKG-009**: Every packaged installer and update artifact shall have a file name that omits the version and uses only characters GitHub keeps in release asset names (letters, digits, `.`, `_`, `-`): `Hyveon-Setup.exe`, `Hyveon-<arch>.dmg`, `Hyveon-<arch>.zip` and `Hyveon.AppImage`.
 
 ## Release workflow: trigger and range
 
@@ -125,6 +126,7 @@ EARS requirements for prefix `APP-UPDATE`; design in [app-update-and-release-des
 - [x] **APP-UPDATE-DRAFT-004**: If the release workflow's asset verification fails, then no draft release missing those assets shall remain for the tag.
 - [x] **APP-UPDATE-DRAFT-005**: When the release workflow runs in replay mode for an existing tag, it shall regenerate the changelog and AI summary for the range ending at that tag and rewrite only that release's body, without bumping, committing, tagging, packaging or changing the release's draft/published state.
 - [x] **APP-UPDATE-DRAFT-006**: If the release workflow runs in replay mode and no GitHub Release exists for the supplied tag, then it shall fail without creating one. (observed)
+- [x] **APP-UPDATE-DRAFT-007**: When a draft release has been created, the release workflow shall fail if any file listed in a `latest*.yml` feed is not an asset of that release under exactly the listed name, or if a feed lists no files.
 
 ## Install and code-signing documentation
 

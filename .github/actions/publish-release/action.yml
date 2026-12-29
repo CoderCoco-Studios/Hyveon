@@ -35,7 +35,8 @@ runs:
     # electron-updater needs the latest*.yml feeds, and users need installers.
     # Fail the run (leaving the draft unpublished) if any are missing.
     # Looked up by release id because `gh release view <tag>` does not resolve drafts.
-    # @spec APP-UPDATE-DRAFT-003
+    # Every file a feed lists must exist under exactly that name, or the updater's download 404s.
+    # @spec APP-UPDATE-DRAFT-003, APP-UPDATE-DRAFT-007
     - name: Verify feed and installer assets
       shell: bash
       env:
@@ -55,6 +56,14 @@ runs:
         for ext in exe dmg zip AppImage; do
           echo "$names" | grep -Eq "\.${ext}$" || missing+=("*.${ext}")
         done
+
+        while IFS= read -r feed; do
+          files=$(sed -nE 's/^[ -]*(url|path): *//p' "$feed" | tr -d "\"'\r" | sort -u)
+          [ -n "$files" ] || missing+=("file entries in $(basename "$feed")")
+          while IFS= read -r file; do
+            [ -z "$file" ] || echo "$names" | grep -Fxq -- "$file" || missing+=("$file (listed in $(basename "$feed"))")
+          done <<< "$files"
+        done < <(find dist -name 'latest*.yml')
 
         if [ "${#missing[@]}" -gt 0 ]; then
           echo "::error::Release is missing required assets: ${missing[*]}" >&2
