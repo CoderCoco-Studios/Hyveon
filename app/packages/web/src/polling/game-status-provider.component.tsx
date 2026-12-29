@@ -59,7 +59,8 @@ const GameStatusCtx = createContext<GameStatusContextValue | null>(null);
  * Internally registers a `status` poller with the shared polling registry so
  * the top-bar Refresh button can trigger it alongside any other active poll.
  *
- * Cost estimates are fetched once at mount and again on demand through `reloadEstimates` rather than on every poll —
+ * Cost estimates are fetched at mount, when a poll's set of games differs from the previous successful poll's (an apply
+ * added or removed a game), and on demand through `reloadEstimates`, rather than on every poll —
  * the `costs.estimate` IPC channel loops over every configured game and calls
  * `EcsService.getTaskDefinition()` per game, so polling it every 20s on every
  * route would add steady ECS API traffic for data that only changes on
@@ -72,24 +73,6 @@ export function GameStatusProvider({ children }: { children: ReactNode }) {
   const [estimatesError, setEstimatesError] = useState<Error | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
-
-  const fetchStatuses = useCallback(async () => {
-    try {
-      const s = await api.status();
-      setStatuses(s);
-      setError(null);
-    } catch (err) {
-      // Re-thrown below so `PollingProvider.runOne`'s own catch still sees the
-      // rejection and records it on `pollers['status'].error` — this local
-      // catch exists only to guarantee `loading` clears, not to swallow it.
-      setError(err as Error);
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const { refresh } = usePoller(GAME_STATUS_POLLER, fetchStatuses, GAME_STATUS_INTERVAL_MS);
 
   const mountedRef = useRef(true);
   const reloadEstimates = useCallback(async () => {
@@ -105,6 +88,31 @@ export function GameStatusProvider({ children }: { children: ReactNode }) {
       toast.error('Could not load cost estimates', { description: failure.message });
     }
   }, []);
+
+  /** Sorted game names from the last successful poll; `null` until one succeeds. */
+  const polledGamesRef = useRef<string | null>(null);
+  const fetchStatuses = useCallback(async () => {
+    try {
+      const s = await api.status();
+      setStatuses(s);
+      setError(null);
+      const games = JSON.stringify(s.map((x) => x.game).sort());
+      const gamesChanged = polledGamesRef.current !== null && polledGamesRef.current !== games;
+      polledGamesRef.current = games;
+      // Not awaited: estimates describe every game in turn and must not hold up the status poll.
+      if (gamesChanged) void reloadEstimates();
+    } catch (err) {
+      // Re-thrown below so `PollingProvider.runOne`'s own catch still sees the
+      // rejection and records it on `pollers['status'].error` — this local
+      // catch exists only to guarantee `loading` clears, not to swallow it.
+      setError(err as Error);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, [reloadEstimates]);
+
+  const { refresh } = usePoller(GAME_STATUS_POLLER, fetchStatuses, GAME_STATUS_INTERVAL_MS);
 
   useEffect(() => {
     mountedRef.current = true;

@@ -10,10 +10,12 @@ vi.mock('../api.service.js', () => ({ api: apiMock }));
 const toastMock = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toastMock }));
 
+import type { GameStatus } from '../api.service.js';
 import { PollingProvider, usePollingState } from './polling-provider.component.js';
 import { GameStatusProvider, GAME_STATUS_POLLER, useGameStatus } from './game-status-provider.component.js';
 
 const STOPPED = { game: 'minecraft', state: 'stopped' as const };
+const VALHEIM = { game: 'valheim', state: 'stopped' as const };
 const ESTIMATES = {
   games: {
     minecraft: { vcpu: 1, memoryGb: 2, costPerHour: 0.08, costPerDay24h: 1.92, costPerMonth4hpd: 9.6 },
@@ -50,8 +52,35 @@ function StatusPollerProbe() {
   );
 }
 
+/** Triggers one more status poll that resolves to `statuses`. */
+async function pollAgain(statuses: GameStatus[]) {
+  apiMock.status.mockResolvedValue(statuses);
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('refresh'));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+/** Mounts the provider, lets the first poll settle, then polls again with `statuses`. */
+async function renderAndPollAgain(statuses: GameStatus[]) {
+  render(
+    <PollingProvider>
+      <GameStatusProvider>
+        <StatusProbe />
+      </GameStatusProvider>
+    </PollingProvider>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await pollAgain(statuses);
+}
+
 describe('GameStatusProvider', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     apiMock.status.mockResolvedValue([STOPPED]);
     apiMock.costsEstimate.mockResolvedValue(ESTIMATES);
   });
@@ -93,6 +122,34 @@ describe('GameStatusProvider', () => {
 
     expect(apiMock.costsEstimate).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('hourly')).toHaveTextContent('0.08');
+  });
+
+  // @spec RT-TASK-UI-003
+  it('should reload cost estimates once when a poll returns a newly applied game', async () => {
+    apiMock.costsEstimate.mockResolvedValueOnce(ESTIMATES).mockResolvedValue({ ...ESTIMATES, totalPerHourIfAllOn: 0.2 });
+    await renderAndPollAgain([STOPPED, VALHEIM]);
+
+    expect(apiMock.costsEstimate).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('hourly')).toHaveTextContent('0.2');
+
+    await pollAgain([STOPPED, VALHEIM]);
+    expect(apiMock.costsEstimate).toHaveBeenCalledTimes(2);
+  });
+
+  // @spec RT-TASK-UI-003
+  it('should reload cost estimates when the first apply adds a game to an empty list', async () => {
+    apiMock.status.mockResolvedValue([]);
+    await renderAndPollAgain([STOPPED]);
+
+    expect(apiMock.costsEstimate).toHaveBeenCalledTimes(2);
+  });
+
+  // @spec RT-TASK-UI-003
+  it('should not reload cost estimates when a poll returns the same games in another order or state', async () => {
+    apiMock.status.mockResolvedValue([STOPPED, VALHEIM]);
+    await renderAndPollAgain([VALHEIM, { ...STOPPED, state: 'running' }]);
+
+    expect(apiMock.costsEstimate).toHaveBeenCalledTimes(1);
   });
 
   it('should throw a clear error when useGameStatus is read outside the provider', () => {
