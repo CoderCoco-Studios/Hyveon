@@ -49,7 +49,8 @@ interface GameStatusContextValue {
 
 const GameStatusCtx = createContext<GameStatusContextValue | null>(null);
 
-// @spec RT-TASK-UI-001, RT-TASK-UI-002, RT-TASK-UI-003, RT-TASK-UI-004, RT-TASK-UI-005
+// @spec RT-TASK-UI-001, RT-TASK-UI-002, RT-TASK-UI-003, RT-TASK-UI-004, RT-TASK-UI-005,
+// @spec RT-TASK-UI-017, RT-TASK-UI-018
 /**
  * Top-level provider for the dashboard's status + cost-estimate state. Lives
  * above the router so polling continues even when the user navigates to /logs
@@ -59,12 +60,13 @@ const GameStatusCtx = createContext<GameStatusContextValue | null>(null);
  * Internally registers a `status` poller with the shared polling registry so
  * the top-bar Refresh button can trigger it alongside any other active poll.
  *
- * Cost estimates are fetched once at mount and again on demand through `reloadEstimates` rather than on every poll —
+ * Cost estimates are fetched at mount, when a poll's set of games differs from the previous successful poll's (an apply
+ * added or removed a game), and on demand through `reloadEstimates`, rather than on every poll —
  * the `costs.estimate` IPC channel loops over every configured game and calls
  * `EcsService.getTaskDefinition()` per game, so polling it every 20s on every
  * route would add steady ECS API traffic for data that only changes on
- * a Pulumi apply. A failed fetch is exposed as `estimatesError` and toasted once, so the dashboard and the Costs page
- * never silently show empty estimates.
+ * a Pulumi apply. A failed fetch is retried on later polls, exposed as `estimatesError` and toasted once,
+ * so the dashboard and the Costs page never silently show empty estimates.
  */
 export function GameStatusProvider({ children }: { children: ReactNode }) {
   const [statuses, setStatuses] = useState<GameStatus[]>([]);
@@ -73,11 +75,42 @@ export function GameStatusProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
+  const mountedRef = useRef(true);
+  /** Number of the most recently started estimate fetch; an older one may no longer write its result. */
+  const estimateFetchRef = useRef(0);
+  /** True while the latest estimate fetch has failed and no newer one has started. */
+  const estimateRetryDueRef = useRef(false);
+  const fetchEstimates = useCallback(async (toastFailure: boolean) => {
+    const fetchId = ++estimateFetchRef.current;
+    estimateRetryDueRef.current = false;
+    try {
+      const est = await api.costsEstimate();
+      if (!mountedRef.current || fetchId !== estimateFetchRef.current) return;
+      setEstimates(est);
+      setEstimatesError(null);
+    } catch (err: unknown) {
+      if (!mountedRef.current || fetchId !== estimateFetchRef.current) return;
+      estimateRetryDueRef.current = true;
+      const failure = err instanceof Error ? err : new Error(String(err));
+      setEstimatesError(failure);
+      if (toastFailure) toast.error('Could not load cost estimates', { description: failure.message });
+    }
+  }, []);
+  const reloadEstimates = useCallback(() => fetchEstimates(true), [fetchEstimates]);
+
+  /** Sorted game names from the last successful poll; `null` until one succeeds. */
+  const polledGamesRef = useRef<string | null>(null);
   const fetchStatuses = useCallback(async () => {
     try {
       const s = await api.status();
       setStatuses(s);
       setError(null);
+      const games = JSON.stringify(s.map((x) => x.game).sort());
+      const gamesChanged = polledGamesRef.current !== null && polledGamesRef.current !== games;
+      polledGamesRef.current = games;
+      // Not awaited: estimates describe every game in turn and must not hold up the status poll.
+      if (gamesChanged) void reloadEstimates();
+      else if (estimateRetryDueRef.current) void fetchEstimates(false);
     } catch (err) {
       // Re-thrown below so `PollingProvider.runOne`'s own catch still sees the
       // rejection and records it on `pollers['status'].error` — this local
@@ -87,24 +120,9 @@ export function GameStatusProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchEstimates, reloadEstimates]);
 
   const { refresh } = usePoller(GAME_STATUS_POLLER, fetchStatuses, GAME_STATUS_INTERVAL_MS);
-
-  const mountedRef = useRef(true);
-  const reloadEstimates = useCallback(async () => {
-    try {
-      const est = await api.costsEstimate();
-      if (!mountedRef.current) return;
-      setEstimates(est);
-      setEstimatesError(null);
-    } catch (err: unknown) {
-      if (!mountedRef.current) return;
-      const failure = err instanceof Error ? err : new Error(String(err));
-      setEstimatesError(failure);
-      toast.error('Could not load cost estimates', { description: failure.message });
-    }
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
