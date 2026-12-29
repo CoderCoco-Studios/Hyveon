@@ -429,6 +429,36 @@ describe('GamesPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add game' })).toHaveFocus());
   });
 
+  it('should return focus to "Add game" when focus moved to Resume while the draft was loading', async () => {
+    const saved = { draft: sampleDraft, stepIndex: 0, savedAt: '2026-08-09T00:00:00.000Z' };
+    apiMock.getGameDraft.mockResolvedValue(saved);
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    const resume = await screen.findByRole('button', { name: 'Resume' });
+    let finishRead: (value: typeof saved) => void = () => {};
+    apiMock.getGameDraft.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
+    await user.click(screen.getByRole('button', { name: 'Add game' }));
+    resume.focus();
+    finishRead(saved);
+    await screen.findByRole('dialog');
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add game' })).toHaveFocus());
+  });
+
+  it('should move focus to "Add game" when a wizard opened from Resume closes', async () => {
+    apiMock.getGameDraft.mockResolvedValue({ draft: sampleDraft, stepIndex: 0, savedAt: '2026-08-09T00:00:00.000Z' });
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    await user.click(await screen.findByRole('button', { name: 'Resume' }));
+    await screen.findByRole('dialog');
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add game' })).toHaveFocus());
+  });
+
   it('should hide the header "Add game" trigger while a resumed draft is open', async () => {
     apiMock.getGameDraft.mockResolvedValue({ draft: sampleDraft, stepIndex: 2, savedAt: '2026-08-09T00:00:00.000Z' });
     const user = userEvent.setup();

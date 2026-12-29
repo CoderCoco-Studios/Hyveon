@@ -72,6 +72,8 @@ export interface AddGameWizardProps {
    * unmount the wizard here.
    */
   onClose?: () => void;
+  /** Moves focus back to the page after the dialog closes; Radix only does this for its own trigger, which this dialog lacks. */
+  onRestoreFocus?: () => void;
 }
 
 // @spec GAME-WIZ-001, GAME-WIZ-002, GAME-WIZ-003, GAME-WIZ-004, GAME-WIZ-005, GAME-WIZ-006, GAME-VALID-001, GAME-VALID-007
@@ -85,12 +87,11 @@ export function AddGameWizard({
   initialDraft,
   initialStepIndex,
   onClose,
+  onRestoreFocus,
 }: AddGameWizardProps = {}) {
   const navigate = useNavigate();
 
   const [open, setOpen] = useState(true);
-  // Radix restores focus only to its own trigger, and this dialog has none.
-  const [opener] = useState(() => document.activeElement);
   const [stepIndex, setStepIndex] = useState(initialStepIndex ?? 0);
   const [draft, setDraft] = useState<WizardDraft>(initialDraft ?? createEmptyWizardDraft());
   const [existingGames, setExistingGames] = useState<GameServer[]>([]);
@@ -300,7 +301,7 @@ export function AddGameWizard({
         className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (opener instanceof HTMLElement) opener.focus();
+          onRestoreFocus?.();
         }}
       >
         <DialogHeader className="shrink-0 space-y-1.5 px-6 pt-6">

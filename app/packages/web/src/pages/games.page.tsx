@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
@@ -69,6 +69,9 @@ export function GamesPage() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StoredGameWizardDraft | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const headerButtonRef = useRef<HTMLButtonElement>(null);
+  /** The "Add game" button that opened the wizard; `null` after Resume, which unmounts with its banner. */
+  const openerRef = useRef<HTMLButtonElement | null>(null);
 
   // Mount-only effect — `loading` starts `true` and `error` starts `null`, so
   // the previous `setLoading(true)` / `setError(null)` preamble was a no-op.
@@ -111,10 +114,23 @@ export function GamesPage() {
   }
 
   /** Opens the wizard on the saved draft if there is one, otherwise blank. */
-  async function handleAddGame() {
+  async function handleAddGame(opener: HTMLButtonElement) {
+    openerRef.current = opener;
     const saved = await readDraft();
     setDraft(saved);
     setWizardOpen(true);
+  }
+
+  /** Opens the wizard on the draft the banner shows. */
+  function handleResume() {
+    openerRef.current = null;
+    setWizardOpen(true);
+  }
+
+  /** Focuses the button that opened the wizard, or the header "Add game" button if that one is gone. */
+  function restoreFocus() {
+    const opener = openerRef.current?.isConnected ? openerRef.current : headerButtonRef.current;
+    opener?.focus();
   }
 
   /** Unmounts the closed wizard and refreshes the banner from what the wizard just saved or cleared. */
@@ -123,8 +139,8 @@ export function GamesPage() {
     setDraft(await readDraft());
   }
 
-  const addGameButton = (
-    <Button type="button" onClick={() => void handleAddGame()}>
+  const renderAddGameButton = (ref?: Ref<HTMLButtonElement>) => (
+    <Button ref={ref} type="button" onClick={(event) => void handleAddGame(event.currentTarget)}>
       <Plus />
       Add game
     </Button>
@@ -136,7 +152,7 @@ export function GamesPage() {
         <PageHeader title="Games">
           <div className="flex items-center gap-4">
             <PollingIndicator />
-            {addGameButton}
+            {renderAddGameButton(headerButtonRef)}
           </div>
         </PageHeader>
       </div>
@@ -148,7 +164,7 @@ export function GamesPage() {
         >
           <span>Unfinished draft: {draft.draft.name || 'untitled'}</span>
           <div className="flex items-center gap-3 shrink-0">
-            <Button type="button" variant="outline" onClick={() => setWizardOpen(true)}>
+            <Button type="button" variant="outline" onClick={handleResume}>
               Resume
             </Button>
             <Button type="button" variant="outline" onClick={() => void handleDiscardDraft()}>
@@ -162,6 +178,7 @@ export function GamesPage() {
           initialDraft={draft ? { ...draft.draft, webPort: draft.draft.webPort ?? null } : undefined}
           initialStepIndex={draft?.stepIndex}
           onClose={() => void handleWizardClose()}
+          onRestoreFocus={restoreFocus}
         />
       )}
 
@@ -176,7 +193,7 @@ export function GamesPage() {
           emptyMessage={
             <>
               <p>No games declared or deployed yet.</p>
-              <div className="mt-4 flex justify-center">{addGameButton}</div>
+              <div className="mt-4 flex justify-center">{renderAddGameButton()}</div>
             </>
           }
         >

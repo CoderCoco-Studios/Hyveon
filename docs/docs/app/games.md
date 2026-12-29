@@ -465,14 +465,11 @@ appears above the table:
 wizard; if the delete fails, an error toast says so and the banner stays. The banner never opens the wizard on its own — resuming is always
 something you click.
 
-There is only one draft slot. While it holds a draft, **Add game** reopens that
+There is only one draft slot. While it holds a readable draft, **Add game** reopens that
 draft, the same as **Resume**, so a new game can't overwrite it. To start a
 different game, click **Discard** first. Submitting
-successfully clears the saved draft along with the in-memory one; a failed
-submission (validation, conflict, or server error) leaves it in place so you
-can retry. If the saved entry is ever unreadable — for example after an app
-update changes its shape — it's treated as if no draft exists: the Games
-page loads normally and no banner appears.
+successfully clears the saved draft along with the in-memory one; a failed submission (validation, conflict, or server error) leaves it in place so you can retry. If you close the wizard while a submission is still running, the draft is kept even if the game is then created; click **Discard** to remove it. If the saved entry is ever unreadable — for example after an app
+update changes its shape — it's treated as if no draft exists: the Games page loads normally, no banner appears, and **Add game** opens a blank form whose first edit replaces the unreadable entry.
 
 This persistence is specific to the **add**-game wizard. The
 [edit-game form](#editing-a-game) does not autosave a draft, because it is
