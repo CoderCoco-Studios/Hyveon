@@ -35,7 +35,8 @@ const DEFAULT_CONFIG: AwsCloudProviderConfig = {
   region: 'us-east-1',
   ecsClusterName: 'game-cluster',
   subnetIds: 'subnet-a, subnet-b',
-  securityGroupId: 'sg-game',
+  securityGroupId: 'sg-shared',
+  gameSecurityGroupIds: { minecraft: 'sg-minecraft' },
   discordTableName: 'discord-table',
   domainName: 'example.com',
 };
@@ -80,7 +81,7 @@ describe('AwsCloudProvider', () => {
     });
 
     // @spec RT-TASK-LAUNCH-001, RT-TASK-LAUNCH-002, RT-TASK-LAUNCH-003
-    it('should launch a task with the correct cluster, family, trimmed subnets, and SG', async () => {
+    it('should launch a task with the correct cluster, family, trimmed subnets, and both the shared and the game\'s own SG', async () => {
       ecsMock.on(ListTasksCommand).resolves({ taskArns: [] });
       ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn: 'arn-new' }] });
 
@@ -97,9 +98,32 @@ describe('AwsCloudProvider', () => {
         'subnet-a',
         'subnet-b',
       ]);
-      expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-game']);
+      expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-shared', 'sg-minecraft']);
       expect(input.networkConfiguration?.awsvpcConfiguration?.assignPublicIp).toBe('ENABLED');
       expect(input.propagateTags).toBe('TASK_DEFINITION');
+    });
+
+    // @spec RT-TASK-LAUNCH-018
+    it('should launch with the shared SG alone when the stack predates per-game security groups', async () => {
+      ecsMock.on(ListTasksCommand).resolves({ taskArns: [] });
+      ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn: 'arn-new' }] });
+
+      await makeProvider({ ...DEFAULT_CONFIG, gameSecurityGroupIds: null }).startWorkload('minecraft', {});
+
+      const input = ecsMock.commandCalls(RunTaskCommand)[0]!.args[0].input;
+      expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-shared']);
+    });
+
+    // @spec RT-TASK-LAUNCH-019
+    it.each(['valheim', 'constructor'])('should refuse without RunTask when the deployed map has no entry for %s', async (game) => {
+      const start = makeProvider().startWorkload(game, {});
+
+      await expect(start).rejects.toThrow(WorkloadGuardError);
+      await expect(start).rejects.toThrow(
+        `${game} has no firewall in the deployed infrastructure. Run Apply on the IaC page first.`,
+      );
+      expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
+      expect(ecsMock.commandCalls(RunTaskCommand)).toHaveLength(0);
     });
 
     // @spec RT-TASK-LAUNCH-010, RT-TASK-LAUNCH-015, RT-TASK-LAUNCH-016

@@ -232,13 +232,14 @@ describe('validateNetworkingStep', () => {
     expect(issues.some((issue) => issue.path === 'ports[1]')).toBe(true);
   });
 
-  it('should flag a port that is the webPort of an already-declared game (cross-game rule)', () => {
+  // @spec GAME-HTTPS-009, GAME-PORT-006
+  it('should not flag a port that is the webPort of an already-declared https game', () => {
     const existing = makeExistingGame({ name: 'valheim', https: true, webPort: 25565, ports: [] });
     const issues = validateNetworkingStep(
       makeValidDraft({ name: 'minecraft', ports: [{ container: 25565, protocol: 'tcp', visibility: 'public' }] }),
       [existing],
     );
-    expect(issues.some((issue) => issue.path === 'ports[0]' && issue.message.includes('valheim'))).toBe(true);
+    expect(issues).toEqual([]);
   });
 
   // @spec GAME-PORT-005

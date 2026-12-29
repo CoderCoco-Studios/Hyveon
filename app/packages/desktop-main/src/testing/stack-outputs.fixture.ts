@@ -15,6 +15,7 @@ const DEFAULT_STACK_OUTPUTS: StackOutputs = {
   ecsClusterArn: 'arn:aws:ecs:us-east-1:123456789012:cluster/game-cluster',
   subnetIds: ['subnet-a', 'subnet-b'],
   securityGroupId: 'sg-game',
+  gameSecurityGroupIds: { minecraft: 'sg-game-minecraft' },
   fileManagerSecurityGroupId: 'sg-files',
   efsFileSystemId: 'fs-1',
   efsAccessPoints: { minecraft: 'fsap-1' },

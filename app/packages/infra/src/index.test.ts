@@ -15,8 +15,6 @@ describe('@hyveon/infra public entry point', () => {
     expect(typeof infra.defineNetwork).toBe('function');
     expect(typeof infra.cidrSubnet).toBe('function');
     expect(typeof infra.defineSecurityGroups).toBe('function');
-    expect(typeof infra.dedupedDirectGamePorts).toBe('function');
-    expect(typeof infra.hasHttpsGame).toBe('function');
   });
 
   it('should export defineDiscordDomain as a function', () => {

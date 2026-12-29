@@ -52,7 +52,8 @@ const DEFAULT_OUTPUTS: StackOutputs = stackOutputs({
   ecsClusterName: 'game-cluster',
   ecsClusterArn: 'arn:aws:ecs:us-east-1:123:cluster/game-cluster',
   subnetIds: ['subnet-a', 'subnet-b'],
-  securityGroupId: 'sg-game',
+  securityGroupId: 'sg-shared',
+  gameSecurityGroupIds: { minecraft: 'sg-minecraft' },
   fileManagerSecurityGroupId: 'sg-files',
   efsFileSystemId: 'fs-1',
   efsAccessPoints: { minecraft: 'fsap-1' },
@@ -349,7 +350,7 @@ describe('EcsService', () => {
     });
 
     // @spec RT-TASK-LAUNCH-001, RT-TASK-LAUNCH-002, RT-TASK-LAUNCH-012
-    it('should launch a task with the correct cluster, family, subnets, and SG', async () => {
+    it('should launch a task with the correct cluster, family, subnets, and both security groups', async () => {
       ecsMock.on(ListTasksCommand).resolves({ taskArns: [] });
       ecsMock.on(RunTaskCommand).resolves({ tasks: [{ taskArn: 'arn-new' }] });
 
@@ -363,7 +364,7 @@ describe('EcsService', () => {
       expect(input.taskDefinition).toBe('minecraft-server');
       expect(input.launchType).toBe('FARGATE');
       expect(input.networkConfiguration?.awsvpcConfiguration?.subnets).toEqual(['subnet-a', 'subnet-b']);
-      expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-game']);
+      expect(input.networkConfiguration?.awsvpcConfiguration?.securityGroups).toEqual(['sg-shared', 'sg-minecraft']);
       expect(input.networkConfiguration?.awsvpcConfiguration?.assignPublicIp).toBe('ENABLED');
     });
 

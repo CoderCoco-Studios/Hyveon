@@ -33,7 +33,7 @@ A single scheduled Lambda with its state in an ECS task tag; tested at the handl
   - `app/packages/web/src/components/watchdog-panel.component.tsx`
 
 ### Cited from other leaves
-- `app/packages/infra/src/lambdas.ts` (`iac/program`): watchdog function, env vars, EventBridge rate rule, target and invoke permission (`lambdas.ts:559-620`); `HEALTH_CHECKS` env builder (`lambdas.ts:325`).
+- `app/packages/infra/src/lambdas.ts` (`iac/program`): watchdog function, env vars, EventBridge rate rule, target and invoke permission (`lambdas.ts:568-629`); `HEALTH_CHECKS` env builder (`lambdas.ts:332`).
 - `app/packages/infra/src/iam.ts` (`iac/program`): `watchdogLambdaRole` (`iam.ts:346-348`) and `watchdogLambdaPolicy` with the conditional `lambda:InvokeFunction` grant on the health-check function (`iam.ts:439-466`).
 - `app/packages/lambda/health-check/src/handler.ts` (`game-runtime/health-check`): the synchronous verdict source for games that declare a health check.
 - `app/packages/lambda/update-dns/src/handler.ts` (`game-runtime/task-and-dns`): deletes the DNS record on the `STOPPED` event that the watchdog's `StopTask` produces.
@@ -53,7 +53,7 @@ A single scheduled Lambda with its state in an ECS task tag; tested at the handl
 4. CloudWatch verdict: `getRxBytesPerSecond()`: `ECS/ContainerInsights` `NetworkRxBytes` `Average` over the window, dimensions `ClusterName` and `TaskDefinitionFamily`; the task is identified by its family alone, with no ENI or EC2 read. A missing datapoint or an error returns `null`, which counts as active (fail-active).
 5. Health-check verdict: `invokeHealthCheck()` (`handler.ts:113-144`): synchronous `RequestResponse` invoke of the health-check Lambda; unset function name, `FunctionError`, malformed payload or any throw is fail-active with `failureDerived: true`.
 6. Idle state: `getIdleCount()`/`setIdleCount()` (`handler.ts:146-168`) read and write the `idle_checks` ECS task tag; no DynamoDB or SSM.
-7. Infra wiring: `lambdas.ts:559-620`: `${projectName}-watchdog` (60 s timeout, 128 MB default), `CHECK_WINDOW_MINUTES` and the `rate(N minute|minutes)` schedule both from `watchdogIntervalMinutes`.
+7. Infra wiring: `lambdas.ts:568-629`: `${projectName}-watchdog` (60 s timeout, 128 MB default), `CHECK_WINDOW_MINUTES` and the `rate(N minute|minutes)` schedule both from `watchdogIntervalMinutes`.
 8. IAM: `iam.ts:445-457`: ECS list/describe/stop/tag, `ec2:DescribeNetworkInterfaces` (unused), `cloudwatch:GetMetricStatistics`, plus `lambda:InvokeFunction` on the health-check ARN only when a game declares a health check.
 9. `WatchdogPanel`: `app/packages/web/src/components/watchdog-panel.component.tsx:7-20`; static Settings card pointing at the General form's "Watchdog tuning"; no IPC, no inputs.
 
@@ -88,7 +88,7 @@ A single scheduled Lambda with its state in an ECS task tag; tested at the handl
 8. **Unused dependencies and permissions**: `package.json` lists `@aws-sdk/client-route-53` and `@smithy/core` devDeps that `handler.ts` does not import (`@smithy/core` may be test-only, `[unverified]`); `iam.ts:452` grants `ec2:DescribeNetworkInterfaces` although the handler makes no EC2 call (ENI ID comes from task attachments, `shared/src/aws/ecsTask.ts:53-55`).
 9. **Duplicated region fallback chain**: `handler.ts:53-61` repeats the `AWS_REGION_ → AWS_REGION → AWS_DEFAULT_REGION → us-east-1` chain also present in the other Lambda handlers and shared/cloud-aws helpers (inventory findings digest); candidate for one shared helper.
 10. **`HealthCheckInvokeResult` duplicated by design**: `handler.ts:67-72` copies the health-check verdict shape rather than importing it so the two Lambda packages deploy independently; the comment documents the choice, but the two shapes can drift silently.
-11. **Settings changes need an apply**: tunables are baked into env vars and the schedule expression at apply time (`lambdas.ts:575-577,598`); `WatchdogPanel` says so (`watchdog-panel.component.tsx:13-16`). Validation is only positive-integer (`deploymentSettingsWrite.ts:70-72`); no upper bound on `watchdogIntervalMinutes` relative to CloudWatch query limits `[unverified whether one is needed]`.
+11. **Settings changes need an apply**: tunables are baked into env vars and the schedule expression at apply time (`lambdas.ts:584-586,607`); `WatchdogPanel` says so (`watchdog-panel.component.tsx:13-16`). Validation is only positive-integer (`deploymentSettingsWrite.ts:70-72`); no upper bound on `watchdogIntervalMinutes` relative to CloudWatch query limits `[unverified whether one is needed]`.
 
 ## Work Required
 

@@ -16,7 +16,7 @@ Shared model, validator and write path are implemented and tested; every active 
 - `docs/intent/game-server/game-server-design.md`
 
 ### EARS
-- `docs/intent/game-server/game-server-specs.md` (140 specs)
+- `docs/intent/game-server/game-server-specs.md` (137 specs)
 
 ### Tests
 - `app/packages/desktop-main/src/controllers/games.controller.test.ts`
@@ -92,15 +92,15 @@ Shared model, validator and write path are implemented and tested; every active 
 
 **Key Components:**
 1. `app/packages/shared/src/gameServerConfig.ts`: the `GameServer` interface (`:202`), its port/volume/env/health-check sub-types, `redactGameServer` (`:373`) and the merged `GameListEntry` (`:392`).
-2. `app/packages/shared/src/gameServerValidator.ts`: zod `gameServerSchema` (`:289`) plus cross-entry rules (duplicate ports, HTTPS 80/443 reservation, `webPort`, ICMP, health-check auth, env tokens, pinned hostname, Fargate CPU/memory tiers and pricing); entry point `validateGameServer` (`:1058`).
-3. `app/packages/shared/src/gameServerPorts.ts`: HTTPS port helpers: `normalizeGameServer` legacy `webPort` backfill (`:54`), `ingressPorts` (`:101`), `findWebPortCollisions` raw-read recheck (`:118`), and `findPortVisibilityWarnings`, the non-blocking mixed-visibility warning for a port shared between games.
+2. `app/packages/shared/src/gameServerValidator.ts`: zod `gameServerSchema` (`:289`) plus business rules within one entry (duplicate ports, HTTPS 80/443 reservation, `webPort`, ICMP, health-check auth, env tokens, pinned hostname, Fargate CPU/memory tiers and pricing); entry point `validateGameServer` (`:936`).
+3. `app/packages/shared/src/gameServerPorts.ts`: HTTPS port helpers: `normalizeGameServer` legacy `webPort` backfill (`:54`), `ingressPorts` (`:101`) and `isReservedHttpsPort`.
 4. `app/packages/shared/src/envTokens.ts`: the `${hyveon.*}` token allow-list (`:10`) and candidate matcher shared by the validator and `app/packages/infra/src/ecs.ts`.
 5. `app/packages/desktop-main/src/controllers/games.controller.ts`: 13 IPC channels: `games.list` (`:53`, merges declared + deployed and computes drift locally), `status/getStatus/start/stop` (delegated to `EcsService`), `create/update/delete` (`:132-158`), `draft.get/save/updateStepIndex/clear` (`:168-199`).
-6. `app/packages/desktop-main/src/services/GamesWriteService.ts`: write orchestrator (`createGame` `:114`, `updateGame` `:201`, `deleteGame` `:267`): structural validation, app-owned health-check secret upsert, second validation, `DeploymentConfigService` write with optimistic lock, audit, refreshed list via `mergeGameLists`.
+6. `app/packages/desktop-main/src/services/GamesWriteService.ts`: write orchestrator (`createGame` `:111`, `updateGame` `:197`, `deleteGame` `:261`): structural validation, app-owned health-check secret upsert, second validation, `DeploymentConfigService` write with optimistic lock, audit, refreshed list via `mergeGameLists`.
 7. `app/packages/desktop-main/src/services/GameWizardDraftService.ts` (`:25`): single `addGameWizardDraft` slot in electron-store with shape validation, legacy backfills and secret redaction on read.
-8. `app/packages/web/src/components/add-game-wizard/add-game-wizard.component.tsx` (`:88`): six-step dialog (`ADD_GAME_WIZARD_STEPS` in `app/packages/shared/src/addGameWizardSteps.ts:11`) with live shared validation; submits via `games.create`.
+8. `app/packages/web/src/components/add-game-wizard/add-game-wizard.component.tsx` (`:87`): six-step dialog (`ADD_GAME_WIZARD_STEPS` in `app/packages/shared/src/addGameWizardSteps.ts:11`) with live shared validation; submits via `games.create`.
 9. `app/packages/web/src/components/add-game-wizard/wizard-form.utils.ts` + `use-wizard-draft-autosave.hook.ts` (`:67`): draft shape, per-step validation, payload conversion, debounced autosave/resume.
-10. `app/packages/web/src/components/edit-game-form/edit-game-form.component.tsx` (`:42`): reuses the wizard steps as a flat form; submits via `games.update`.
+10. `app/packages/web/src/components/edit-game-form/edit-game-form.component.tsx` (`:39`): reuses the wizard steps as a flat form; submits via `games.update`.
 11. `app/packages/web/src/pages/games.page.tsx` (`:66`) and `game-detail.page.tsx` (`:107`): declared/deployed table with drift chips (`game-status-badges.component.tsx:41`), draft-resume banner, read-only detail with a Files link to `/games/:name/files` (`game-detail.page.tsx:140-148`), type-to-confirm `remove-game-button.component.tsx`.
 
 ## Spec Coverage
@@ -115,18 +115,18 @@ Shared model, validator and write path are implemented and tested; every active 
 | Environment Variables | `GAME-ENV-001` to `GAME-ENV-010` | 10 | 0 | 0 |
 | Env Token Interpolation | `GAME-TOKEN-001` to `GAME-TOKEN-014` | 14 | 0 | 0 |
 | HTTPS | `GAME-HTTPS-001` to `GAME-HTTPS-017` | 17 | 0 | 0 |
-| Ports, Visibility and ICMP | `GAME-PORT-001` to `GAME-PORT-018` | 18 | 0 | 0 |
+| Ports, Visibility and ICMP | `GAME-PORT-001` to `GAME-PORT-016` (no `-007`) | 15 | 0 | 0 |
 | Pinned Hostname | `GAME-HOST-001` to `GAME-HOST-016` | 16 | 0 | 0 |
 | Write Path | `GAME-WRITE-001` to `GAME-WRITE-014` | 14 | 0 | 0 |
 | IPC Surface and Games Pages | `GAME-IPC-001` to `GAME-IPC-010` | 10 | 0 | 0 |
 | Add-Game Wizard Flow | `GAME-WIZ-001` to `GAME-WIZ-006` | 6 | 0 | 0 |
 | Draft Persistence | `GAME-DRAFT-001` to `GAME-DRAFT-014` | 14 | 0 | 0 |
 
-**Summary:** 140 of 140 active specs implemented; 0 deferred; 0 gaps.
+**Summary:** 137 of 137 active specs implemented; 0 deferred; 0 gaps.
 
 ## Key Findings
 
-1. **Constraint 5 is enforced in code and carried in LID**: no game's `tcp` port may equal another game's `webPort`, and the same applies in reverse. Code enforces it in `gameServerValidator.ts:829-862` and rechecks raw reads in `gameServerPorts.ts:118-136`; `GAME-HTTPS-009` and `GAME-HTTPS-010` carry it.
+1. **No port rule crosses games**: every game has its own security group, so the validator, the Networking step and the raw configuration read compare a game's ports only with its own; `GAME-HTTPS-009`, `GAME-HTTPS-010`, `GAME-PORT-005`, `GAME-PORT-006` and `GAME-PORT-016` carry it.
 2. **Pinned hostname is carried in LID**: `PINNED_HOSTNAME_PATTERN` and `HOSTNAME_SHIM_RESERVED_NAME` exist (`gameServerValidator.ts:62-72`) and `GameServer.pinnedHostname` is live; `GAME-HOST-*` carries the behaviour.
 3. **`games.list` deliberately does not invalidate stack outputs**: `games.controller.ts:38-51` invalidates only the `DeploymentConfigService` cache and documents why. Sweep-6 flagged this as a bug; the code comment shows it is intentional, with stack outputs invalidated on write instead.
 4. **Near-duplicate payload builders**: `draftToPayload` (`wizard-form.utils.ts:348`) and `toProposedEntry` (`:463`) build the same shape with differing trim/fallback behaviour; `remove-game-button.component.tsx:24-30` re-implements type-to-confirm on AlertDialog primitives rather than `ConfirmDialog` (documented reason: richer body).

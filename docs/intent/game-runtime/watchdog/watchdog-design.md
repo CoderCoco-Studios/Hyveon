@@ -9,7 +9,7 @@ prefix: RT-WATCHDOG
 
 Hyveon's cost model depends on game-server tasks existing only while someone is playing: there is no persistent ECS Service, tasks are started on demand with `RunTask` and stopped with `StopTask` (CLAUDE.md, "No persistent ECS Service"). The watchdog is the component that closes the loop on the "stopped" side. Without it, a server started from Discord or the desktop app runs, and bills, until someone remembers to stop it.
 
-The watchdog is a single scheduled Lambda (`app/packages/lambda/watchdog/src/handler.ts:191-257`) provisioned by the infra program (`app/packages/infra/src/lambdas.ts:559-620`). On every EventBridge tick it looks at each RUNNING `{game}-server` task, decides "idle" or "active" for the last window, keeps a consecutive-idle count, and stops the task once that count reaches the configured threshold.
+The watchdog is a single scheduled Lambda (`app/packages/lambda/watchdog/src/handler.ts:191-257`) provisioned by the infra program (`app/packages/infra/src/lambdas.ts:568-629`). On every EventBridge tick it looks at each RUNNING `{game}-server` task, decides "idle" or "active" for the last window, keeps a consecutive-idle count, and stops the task once that count reaches the configured threshold.
 
 What it owns:
 
@@ -24,18 +24,18 @@ What it deliberately does not own:
 - **DNS.** Stopping a task produces an ECS `STOPPED` state-change event; `game-runtime/task-and-dns` (`app/packages/lambda/update-dns/src/handler.ts`) deletes the record on that path. The module header gives the reason: deleting DNS first would leave a running task with no record if `StopTask` then failed (`handler.ts:13-17`).
 - **Game-aware liveness checks.** The HTTP probe, secret resolution and verdict engine live in `game-runtime/health-check` (`app/packages/lambda/health-check/src/handler.ts`); the watchdog supplies the task's private IP, invokes it and normalises the result.
 - **Tunables and their storage.** `watchdogIntervalMinutes`, `watchdogIdleChecks` and `watchdogMinBytesPerSecond` are `DeploymentConfig` fields owned by `deployment-config` (`app/packages/shared/src/deploymentConfig.ts:83-103`, defaults `:240-242`), edited in the General form's "Watchdog tuning" section.
-- **Provisioning.** The function, schedule, role and policy are resources in `iac/program` (`lambdas.ts:559-620`, `app/packages/infra/src/iam.ts:346-348,439-466`).
+- **Provisioning.** The function, schedule, role and policy are resources in `iac/program` (`lambdas.ts:568-629`, `app/packages/infra/src/iam.ts:346-348,439-466`).
 
 CLAUDE.md invariants that live here:
 
 - **Watchdog state lives in ECS task tags**, not DynamoDB or SSM. Holds: the only state read or written is the `idle_checks` tag (`handler.ts:148-162`).
 - **DNS records are Lambda-managed** by update-dns, never by the watchdog. Holds: the handler has no Route 53 client (`handler.ts:19-39`).
-- **Lambda env vars use `AWS_REGION_`.** Holds: `region()` reads `AWS_REGION_` first (`handler.ts:53-61`) and the infra program sets it (`lambdas.ts:578`).
+- **Lambda env vars use `AWS_REGION_`.** Holds: `region()` reads `AWS_REGION_` first (`handler.ts:53-61`) and the infra program sets it (`lambdas.ts:587`).
 - **TLS terminates in-task; no ALB.** Holds: no ELBv2 call in the handler and no `elasticloadbalancing` grant in the watchdog policy (`iam.ts:445-457`), as the in-task TLS invariant requires (no load balancer, target registration or `elasticloadbalancing` grant in any runtime Lambda).
 
 ## Run Lifecycle
 
-Each invocation is a stateless pass over the cluster, triggered by `${projectName}-watchdog-schedule` with `rate(N minute|minutes)` where N is `watchdogIntervalMinutes` (`lambdas.ts:590-599`). The event payload is ignored (`handler.ts:191`). The function has a 60 s timeout and Lambda's default 128 MB memory (`lambdas.ts:568-570`).
+Each invocation is a stateless pass over the cluster, triggered by `${projectName}-watchdog-schedule` with `rate(N minute|minutes)` where N is `watchdogIntervalMinutes` (`lambdas.ts:599-608`). The event payload is ignored (`handler.ts:191`). The function has a 60 s timeout and Lambda's default 128 MB memory (`lambdas.ts:577-579`).
 
 1. **List.** `listAllRunningTaskArns()` pages through `ListTasks(desiredStatus: RUNNING)` on `ECS_CLUSTER` (`handler.ts:170-181`). No tasks returns `{ checked: 0 }` immediately (`:195-198`).
 2. **Describe.** `DescribeTasks` accepts at most 100 tasks per call, so the listed ARNs are described in sequential batches of at most 100 and the results concatenated; every listed task is evaluated in the run (`RT-WATCHDOG-SCOPE-005`).
@@ -65,7 +65,7 @@ Properties that follow from the tag being the state:
 - **`StopTask` failures are isolated per task.** A failed `StopTask` is logged with `console.error` (game, task ARN, error message) and the loop continues with the next task, so one failing stop cannot leave later tasks unevaluated (`RT-WATCHDOG-STOP-004`). The handler returns normally; a task that could not be stopped is retried on the next scheduled run.
 - **Single writer.** Only the watchdog reads or writes `idle_checks`, so the read-modify-write is not guarded. Overlapping invocations are possible in principle when `watchdogIntervalMinutes` is 1 and a run approaches the 60 s timeout `[inferred]`; nothing prevents that.
 
-Total idle time before shutdown is `watchdogIntervalMinutes * watchdogIdleChecks` (`deploymentConfig.ts:85-97`), 60 minutes with the defaults. The log line and stop reason compute it as `idleCount * CHECK_WINDOW_MINUTES` (`handler.ts:237,243`), which equals that product only because the infra program sets `CHECK_WINDOW_MINUTES` from the same `watchdogIntervalMinutes` that drives the schedule (`lambdas.ts:577,598`).
+Total idle time before shutdown is `watchdogIntervalMinutes * watchdogIdleChecks` (`deploymentConfig.ts:85-97`), 60 minutes with the defaults. The log line and stop reason compute it as `idleCount * CHECK_WINDOW_MINUTES` (`handler.ts:237,243`), which equals that product only because the infra program sets `CHECK_WINDOW_MINUTES` from the same `watchdogIntervalMinutes` that drives the schedule (`lambdas.ts:586,607`).
 
 ## Verdict Sources
 
@@ -123,9 +123,9 @@ All configuration arrives through environment variables set at apply time; the w
 
 A malformed `HEALTH_CHECKS` value silently routes every opted-in game back to the CloudWatch heuristic rather than failing loudly. Combined with the unverified CloudWatch signal, the practical effect is likely "never stop" rather than "stop wrongly", but no log line records the downgrade at the watchdog level `[inferred]`.
 
-Operator-side validation is positive-integer only for the three tunables (`app/packages/shared/src/deploymentSettingsWrite.ts:70-72`); there is no upper bound, and no check that `CHECK_WINDOW_MINUTES * 60` is a valid CloudWatch period. The schedule string handles `rate(1 minute)` versus plural explicitly (`lambdas.ts:590-599`).
+Operator-side validation is positive-integer only for the three tunables (`app/packages/shared/src/deploymentSettingsWrite.ts:70-72`); there is no upper bound, and no check that `CHECK_WINDOW_MINUTES * 60` is a valid CloudWatch period. The schedule string handles `rate(1 minute)` versus plural explicitly (`lambdas.ts:599-608`).
 
-`WatchdogPanel` (`watchdog-panel.component.tsx:7-20`) makes no IPC call and has no inputs. It tells the operator the three knobs live in the General form and take effect on the next apply, which is accurate because they are baked into env vars and the schedule expression (`lambdas.ts:575-577,598`).
+`WatchdogPanel` (`watchdog-panel.component.tsx:7-20`) makes no IPC call and has no inputs. It tells the operator the three knobs live in the General form and take effect on the next apply, which is accurate because they are baked into env vars and the schedule expression (`lambdas.ts:584-586,607`).
 
 ### IAM
 

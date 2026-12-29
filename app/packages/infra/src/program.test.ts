@@ -42,6 +42,7 @@ async function runDefineAll(config: Parameters<typeof defineAll>[0]): Promise<Re
   await Promise.all([
     ...result.network.routeTableAssociations.map((association) => promiseOf(association.id)),
     promiseOf(result.securityGroups.gameServers.id),
+    ...Object.values(result.securityGroups.games).map((group) => promiseOf(group.id)),
     promiseOf(result.securityGroups.fileManager.id),
     promiseOf(result.securityGroups.efs.id),
     promiseOf(result.iamRoles.ecsTaskExecutionPolicyAttachment.id),
@@ -120,6 +121,7 @@ describe('createInfraProgram', () => {
         'ecsClusterArn',
         'subnetIds',
         'securityGroupId',
+        'gameSecurityGroupIds',
         'fileManagerSecurityGroupId',
         'efsFileSystemId',
         'efsAccessPoints',
@@ -197,7 +199,8 @@ describe('defineAll', () => {
     expect(types.filter((type) => type === 'aws:ec2/subnet:Subnet')).toHaveLength(2);
     expect(types).toContain('aws:ec2/routeTable:RouteTable');
     expect(types.filter((type) => type === 'aws:ec2/routeTableAssociation:RouteTableAssociation')).toHaveLength(2);
-    expect(types.filter((type) => type === 'aws:ec2/securityGroup:SecurityGroup')).toHaveLength(3);
+    // Three stack-wide groups plus one for each of FIXTURE_GAME_SERVERS' four games.
+    expect(types.filter((type) => type === 'aws:ec2/securityGroup:SecurityGroup')).toHaveLength(7);
     expect(types).toContain('aws:iam/role:Role');
     expect(types).toContain('aws:efs/fileSystem:FileSystem');
     expect(types.filter((type) => type === 'aws:efs/mountTarget:MountTarget')).toHaveLength(2);
@@ -441,7 +444,7 @@ describe('buildStackOutputs', () => {
     installPulumiMocks();
   });
 
-  // @spec IAC-PROGRAM-OUT-001, IAC-PROGRAM-OUT-005
+  // @spec IAC-PROGRAM-OUT-001, IAC-PROGRAM-OUT-005, IAC-PROGRAM-OUT-009
   it('should populate every StackOutputs field from its documented source resource', async () => {
     const config = buildTestDeploymentConfig({ projectName: 'hyveon', hostedZoneName: 'example.com', awsRegion: 'us-east-1' });
     const resources = await runDefineAll(config);
@@ -454,6 +457,11 @@ describe('buildStackOutputs', () => {
       await Promise.all(resources.network.publicSubnets.map((subnet) => promiseOf(subnet.id))),
     );
     expect(await promiseOf(outputs.securityGroupId)).toBe(await promiseOf(resources.securityGroups.gameServers.id));
+    const expectedGameGroups: Record<string, string> = {};
+    for (const game of Object.keys(config.gameServers)) {
+      expectedGameGroups[game] = await promiseOf(resources.securityGroups.games[game].id);
+    }
+    expect(await promiseOf(outputs.gameSecurityGroupIds)).toEqual(expectedGameGroups);
     expect(await promiseOf(outputs.fileManagerSecurityGroupId)).toBe(await promiseOf(resources.securityGroups.fileManager.id));
     expect(await promiseOf(outputs.efsFileSystemId)).toBe(await promiseOf(resources.efs.fileSystem.id));
 

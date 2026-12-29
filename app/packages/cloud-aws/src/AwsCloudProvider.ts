@@ -102,8 +102,10 @@ export interface AwsCloudProviderConfig {
   ecsClusterName: string;
   /** Comma-separated subnet IDs used for the Fargate network configuration. */
   subnetIds: string;
-  /** Security group ID attached to game-server tasks. */
+  /** Security group ID attached to every game-server task. */
   securityGroupId: string;
+  /** Game name → that game's own security group ID, or `null` when the deployed stack predates per-game groups. */
+  gameSecurityGroupIds: Record<string, string> | null;
   /** Discord single-table name (`outputs.discordTableName`) hosting the cross-process start lease. */
   discordTableName: string;
   /** Root domain used to build a game's public hostname (`{game}.{domain}`). */
@@ -351,9 +353,24 @@ export class AwsCloudProvider implements CloudProvider {
     }
   }
 
+  /**
+   * The security groups `game`'s task launches with: the shared group plus the game's own.
+   *
+   * @throws {@link WorkloadGuardError} when the deployed stack has per-game groups but none for `game`, since a task
+   *   without one would run with every port closed.
+   */
+  private static taskSecurityGroups(config: AwsCloudProviderConfig, game: string): string[] {
+    const { securityGroupId, gameSecurityGroupIds } = config;
+    if (gameSecurityGroupIds === null) return [securityGroupId];
+    if (!Object.hasOwn(gameSecurityGroupIds, game)) {
+      throw new WorkloadGuardError(`${game} has no firewall in the deployed infrastructure. Run Apply on the IaC page first.`);
+    }
+    return [securityGroupId, gameSecurityGroupIds[game]!];
+  }
+
   // @spec RT-TASK-LAUNCH-001, RT-TASK-LAUNCH-002, RT-TASK-LAUNCH-003, RT-TASK-LAUNCH-005, RT-TASK-LAUNCH-008
   // @spec RT-TASK-LAUNCH-010, RT-TASK-LAUNCH-015, RT-TASK-LAUNCH-016
-  // @spec RT-TASK-LAUNCH-011
+  // @spec RT-TASK-LAUNCH-011, RT-TASK-LAUNCH-018, RT-TASK-LAUNCH-019
   /**
    * Launches a game workload on AWS.
    *
@@ -370,8 +387,7 @@ export class AwsCloudProvider implements CloudProvider {
     const config = (await this.getConfig?.()) ?? null;
     if (!config) throw new WorkloadGuardError('Infrastructure is not deployed. Run Apply on the IaC page first.');
 
-    const { region, credentials, credentialsSignature, ecsClusterName: cluster, subnetIds, securityGroupId: sg } =
-      config;
+    const { region, credentials, credentialsSignature, ecsClusterName: cluster, subnetIds } = config;
     const subnets = subnetIds
       .split(',')
       .map((s) => s.trim())
@@ -380,6 +396,7 @@ export class AwsCloudProvider implements CloudProvider {
     if (!config.discordTableName) {
       throw new WorkloadGuardError('Infrastructure is out of date (no start-lease table). Run Apply on the IaC page first.');
     }
+    const securityGroups = AwsCloudProvider.taskSecurityGroups(config, game);
     const doc = this.getCachedDocClient({ region, credentials, credentialsSignature });
 
     return this.withGameLock(game, async () => {
@@ -403,7 +420,7 @@ export class AwsCloudProvider implements CloudProvider {
               launchType: 'FARGATE',
               clientToken,
               networkConfiguration: {
-                awsvpcConfiguration: { subnets, securityGroups: [sg], assignPublicIp: 'ENABLED' },
+                awsvpcConfiguration: { subnets, securityGroups, assignPublicIp: 'ENABLED' },
               },
               propagateTags: 'TASK_DEFINITION',
             }),

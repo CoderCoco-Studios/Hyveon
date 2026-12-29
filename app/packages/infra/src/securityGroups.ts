@@ -1,14 +1,12 @@
 /**
- * Security-group resources: `game_servers`, `file_manager`, `efs`, a
- * conditional `efs_seeder` group for EFS-seeder Lambdas, and a conditional
- * `health-check` group for the health-check Lambda. See
+ * Security-group resources: `game_servers`, one group per game, `file_manager`, `efs`, a conditional `efs_seeder`
+ * group for EFS-seeder Lambdas, and a conditional `health-check` group for the health-check Lambda. See
  * `docs/docs/components/infra.md` for the full resource inventory.
  *
- * `game_servers`'s `ingress` draws from up to four sources: public game
- * ports ({@link dedupedDirectGamePorts}), internal-only ports scoped to the
- * VPC CIDR ({@link dedupedInternalGamePorts}), the HTTPS Caddy sidecar
- * (conditional on {@link hasHttpsGame}), and the health-check Lambda
- * (SG-sourced, conditional on a game declaring `healthCheck`).
+ * Every game task carries two groups. `game_servers` is shared: it holds open egress, no ingress, and is the group
+ * the EFS and health-check rules name. The game's own group holds all of its ingress and nothing else, so one game's
+ * rules never open a port on another. No rule on any other group names a game's own group, so removing a game leaves
+ * no reference behind to block deleting its group.
  *
  * `efs_seeder`'s conditional ingress entry is folded directly into `efs`'s
  * own in-line `ingress` array (a second array entry, not a separate
@@ -45,8 +43,10 @@ import { gamesWithFileSeeds, gamesWithHealthChecks } from './iam.js';
 
 /** Every resource {@link defineSecurityGroups} declares, keyed by role. */
 export interface SecurityGroupResources {
-  /** Game server task security group. */
+  /** Security group shared by every game server task: open egress, no ingress. */
   gameServers: aws.ec2.SecurityGroup;
+  /** Game name → that game's own security group, which holds all of its ingress. One entry per configured game. */
+  games: Record<string, aws.ec2.SecurityGroup>;
   /** FileBrowser file-manager task security group. */
   fileManager: aws.ec2.SecurityGroup;
   /**
@@ -93,15 +93,15 @@ export interface SecurityGroupResources {
 export interface DefineSecurityGroupsArgs {
   /** Project name — every resource name/tag below is `${projectName}-...`. */
   projectName: string;
-  /** The configured game-server map (`DeploymentConfig.gameServers`) the per-game ingress rules are derived from by iteration. */
+  /** The configured game-server map (`DeploymentConfig.gameServers`) the per-game groups are derived from by iteration. */
   gameServers: Record<string, GameServerConfig>;
-  /** The VPC ID both security groups are created in. */
+  /** The VPC ID every security group is created in. */
   vpcId: pulumi.Input<string>;
   /** The regional AWS provider every resource is declared against (region + default tags). */
   provider: aws.Provider;
 }
 
-/** A single deduplicated container port/protocol pair, ready to become one ingress rule. */
+/** A container port/protocol pair, ready to become one ingress rule. */
 export interface GamePort {
   /** Container port number, or the ICMP type when `protocol` is `"icmp"`. */
   port: number;
@@ -109,95 +109,48 @@ export interface GamePort {
   protocol: string;
 }
 
-// @spec IAC-PROGRAM-SG-001, IAC-PROGRAM-SG-003
 /**
- * Deduplicated set of container port/protocol pairs across every
- * game server (HTTPS games contribute their extra `ports`, never
- * `webPort`) whose {@link GameServerPort.visibility} is
- * `'public'` or omitted, mirroring the legacy tool's `local.direct_game_ports`
- * local — a `distinct(flatten(...))` over every game's `ports`, filtered to
- * entries where `https` is falsy. Two games declaring the same port and
- * protocol yield exactly one entry here, reproducing the HCL's `distinct()`
- * dedup via a `Map` keyed on the port/protocol pair. A port declared
- * `visibility: 'internal'` is excluded — see {@link dedupedInternalGamePorts}
- * for its counterpart.
+ * The ports of one game that are open to the internet: `visibility` `'public'` or omitted, never `webPort`.
  *
- * `https` follows the `undefined ≡ false` contract documented on
- * `GameServerConfig.https` (`@hyveon/shared`'s `gameServerConfig.ts`) — a config entry
- * with `https` omitted is treated as non-HTTPS and contributes its ports,
- * matching the legacy tool's `optional(bool, false)` default and the HCL's
- * `!cfg.https` filter.
+ * @remarks
+ * This is an allowlist, not `!== 'internal'`: `deployment-config.json` is read without re-validation, so an
+ * unrecognized `visibility` must land in neither this result nor {@link internalGamePorts}'s and get no ingress.
  *
- * Classifies via an explicit allowlist (`undefined` or `'public'`), not a
- * negative `!== 'internal'` test — `deployment-config.json` is read without
- * re-validation (see {@link dedupedInternalGamePorts}'s doc), so an
- * unrecognized `visibility` value (a typo, or a future third state written
- * by a newer app build) must fail CLOSED, landing in neither this function's
- * result nor {@link dedupedInternalGamePorts}'s, rather than defaulting to
- * the open internet.
- *
- * @param gameServers - The configured game-server map to derive ports from.
- * @returns The deduplicated public port/protocol pairs, in first-seen order.
+ * @param config - The game to read ports from.
+ * @returns The distinct public port/protocol pairs, in declaration order.
  */
-export function dedupedDirectGamePorts(gameServers: Record<string, GameServerConfig>): GamePort[] {
-  return dedupedGamePortsByVisibility(gameServers, (visibility) => visibility === undefined || visibility === 'public');
+export function publicGamePorts(config: GameServerConfig): GamePort[] {
+  return gamePortsByVisibility(config, (visibility) => visibility === undefined || visibility === 'public');
 }
 
 /**
- * Deduplicated set of container port/protocol pairs across every
- * game server (HTTPS games contribute their extra `ports`, never
- * `webPort`) whose {@link GameServerPort.visibility} is exactly
- * `'internal'` — the counterpart to {@link dedupedDirectGamePorts}. A pair
- * that one game declares public and another internal appears in both results;
- * the rules union, so it is open to the internet for both games. The wizard
- * and edit form warn about that (`findPortVisibilityWarnings`, `@hyveon/shared`).
+ * The ports of one game that are reachable from inside the VPC only: `visibility` exactly `'internal'`.
  *
- * @param gameServers - The configured game-server map to derive ports from.
- * @returns The deduplicated internal port/protocol pairs, in first-seen order.
+ * @param config - The game to read ports from.
+ * @returns The distinct internal port/protocol pairs, in declaration order.
  */
-export function dedupedInternalGamePorts(gameServers: Record<string, GameServerConfig>): GamePort[] {
-  return dedupedGamePortsByVisibility(gameServers, (visibility) => visibility === 'internal');
+export function internalGamePorts(config: GameServerConfig): GamePort[] {
+  return gamePortsByVisibility(config, (visibility) => visibility === 'internal');
 }
 
-/** Shared dedup walk behind {@link dedupedDirectGamePorts}/{@link dedupedInternalGamePorts}, differing only in which `visibility` values `include` accepts. */
-function dedupedGamePortsByVisibility(
-  gameServers: Record<string, GameServerConfig>,
+/** Shared walk behind {@link publicGamePorts}/{@link internalGamePorts}; collapses a pair an unvalidated config repeats, since EC2 rejects duplicate rules. */
+function gamePortsByVisibility(
+  config: GameServerConfig,
   include: (visibility: 'public' | 'internal' | undefined) => boolean,
 ): GamePort[] {
-  const seen = new Map<string, GamePort>();
-  for (const config of Object.values(gameServers)) {
-    for (const port of ingressPorts(config)) {
-      if (!include(port.visibility)) {
-        continue;
-      }
-      const key = `${port.container}-${port.protocol}`;
-      if (!seen.has(key)) {
-        seen.set(key, { port: port.container, protocol: port.protocol });
-      }
+  const distinct = new Map<string, GamePort>();
+  for (const { container, protocol, visibility } of ingressPorts(config)) {
+    if (include(visibility)) {
+      distinct.set(`${container}-${protocol}`, { port: container, protocol });
     }
   }
-  return [...seen.values()];
-}
-
-/**
- * True when at least one configured game server has `https: true`, mirroring
- * the legacy tool's `length(local.https_games) > 0` gate that
- * controls whether the 443/80 Caddy-sidecar ingress rules are declared at
- * all. Follows the same `undefined ≡ false` contract as
- * {@link dedupedDirectGamePorts} (`config.https === true` excludes both
- * `false` and `undefined`).
- *
- * @param gameServers - The configured game-server map to inspect.
- * @returns Whether any entry has `https: true`.
- */
-export function hasHttpsGame(gameServers: Record<string, GameServerConfig>): boolean {
-  return Object.values(gameServers).some((config) => config.https === true);
+  return [...distinct.values()];
 }
 
 /**
  * Builds one inline `ingress` entry for a {@link GamePort}, shared by both the
- * public (`0.0.0.0/0`) and internal (VPC CIDR) loops in
- * {@link defineSecurityGroups}. An `icmp` entry has no meaningful "host port"
+ * public (`0.0.0.0/0`) and internal (VPC CIDR) rules in
+ * {@link gameIngress}. An `icmp` entry has no meaningful "host port"
  * — `port.port` is the ICMP type, not a transport port — so it maps to
  * `toPort: -1` (ICMP wildcard code) instead of repeating `fromPort`, per the
  * spec's "ICMP port declarations" requirement.
@@ -207,7 +160,7 @@ export function hasHttpsGame(gameServers: Record<string, GameServerConfig>): boo
  *   entry, the VPC's CIDR for an internal one.
  * @param suffix - Appended to the description (`' (internal)'` for internal
  *   entries, `''` for public ones), matching the existing description text exactly.
- * @returns The ingress rule, ready to push onto `gamePortIngress`.
+ * @returns The ingress rule.
  */
 function ingressRule(
   port: GamePort,
@@ -219,14 +172,56 @@ function ingressRule(
     : { description: `Game port ${port.port}/${port.protocol}${suffix}`, fromPort: port.port, toPort: port.port, protocol: port.protocol, cidrBlocks };
 }
 
+/**
+ * Builds the complete ingress list of one game's own security group: its public ports, its internal ports, 443/80
+ * for the in-task Caddy sidecar when it is HTTPS, and its health-check port from the health-check Lambda's group.
+ *
+ * @param config - The game to build rules for.
+ * @param vpcCidrBlocks - Source for internal ports; empty only when no configured game declares one.
+ * @param healthCheckSg - The health-check Lambda's group; `undefined` only when no configured game has a `healthCheck`.
+ * @returns The ingress rules, empty when the game opens nothing.
+ */
+function gameIngress(
+  config: GameServerConfig,
+  vpcCidrBlocks: pulumi.Input<string>[],
+  healthCheckSg: aws.ec2.SecurityGroup | undefined,
+): pulumi.Input<aws.types.input.ec2.SecurityGroupIngress>[] {
+  const ingress = [
+    ...publicGamePorts(config).map((port) => ingressRule(port, ['0.0.0.0/0'])),
+    ...internalGamePorts(config).map((port) => ingressRule(port, vpcCidrBlocks, ' (internal)')),
+  ];
+  if (config.https === true) {
+    for (const port of [443, 80]) {
+      ingress.push({
+        description: `Caddy sidecar (HTTPS/ACME) port ${port}/tcp`,
+        fromPort: port,
+        toPort: port,
+        protocol: 'tcp',
+        cidrBlocks: ['0.0.0.0/0'],
+      });
+    }
+  }
+  if (healthCheckSg && config.healthCheck) {
+    const { port } = config.healthCheck;
+    ingress.push({
+      description: `Health-check Lambda — port ${port}/tcp`,
+      fromPort: port,
+      toPort: port,
+      protocol: 'tcp',
+      securityGroups: [healthCheckSg.id],
+    });
+  }
+  return ingress;
+}
+
 // @spec IAC-PROGRAM-SG-001, IAC-PROGRAM-SG-002, IAC-PROGRAM-SG-003, IAC-PROGRAM-SG-004, IAC-PROGRAM-SG-005
 // @spec IAC-PROGRAM-SG-006, IAC-PROGRAM-SG-007, IAC-PROGRAM-SG-008, IAC-PROGRAM-SG-009, IAC-PROGRAM-SG-010
-// @spec IAC-PROGRAM-SG-011, IAC-PROGRAM-SG-012, IAC-PROGRAM-SG-013
+// @spec IAC-PROGRAM-SG-011, IAC-PROGRAM-SG-012, IAC-PROGRAM-SG-013, IAC-PROGRAM-SG-021, IAC-PROGRAM-SG-022
+// @spec IAC-PROGRAM-SG-023, IAC-PROGRAM-SG-024, IAC-PROGRAM-SG-025
 // @spec RT-HEALTH-PROV-001, RT-HEALTH-PROV-002, RT-HEALTH-NET-001, RT-HEALTH-NET-006
 // @spec GAME-PORT-001, GAME-PORT-003, GAME-PORT-004, GAME-PORT-011, GAME-PORT-012
 /**
- * Declares the `game_servers`, `file_manager`, `efs`, and conditional
- * `efs_seeder` security groups. Must be called from inside the Pulumi inline-program closure (see
+ * Declares every security group listed in this file's doc. Must be called from inside the Pulumi inline-program closure (see
  * `program.ts`'s {@link createInfraProgram}/`defineAll`), never at module
  * scope.
  *
@@ -246,44 +241,11 @@ export function defineSecurityGroups(args: DefineSecurityGroupsArgs): SecurityGr
   const { projectName, gameServers, vpcId, provider } = args;
   const opts: pulumi.CustomResourceOptions = { provider };
 
-  // Non-HTTPS game ports — open directly to the internet.
-  const gamePortIngress: pulumi.Input<aws.types.input.ec2.SecurityGroupIngress>[] = dedupedDirectGamePorts(
-    gameServers,
-  ).map((port) => ingressRule(port, ['0.0.0.0/0']));
+  // Looked up only when some game needs it, so other deployments skip an AWS round trip on every preview/apply.
+  const needsVpcCidr = Object.values(gameServers).some((config) => internalGamePorts(config).length > 0);
+  const vpcCidrBlocks = needsVpcCidr ? [aws.ec2.getVpcOutput({ id: vpcId }, opts).cidrBlock] : [];
 
-  // Internal-visibility game ports — VPC CIDR only, resolved via a plain
-  // data lookup (no resource declared) only when at least one such port
-  // exists, so a deployment with none (every deployment predating this
-  // field) doesn't pay for an extra AWS API round trip on every
-  // preview/apply. Mirrors the `hasHttpsGame` guard below.
-  const internalPorts = dedupedInternalGamePorts(gameServers);
-  if (internalPorts.length > 0) {
-    const vpcCidrBlock = aws.ec2.getVpcOutput({ id: vpcId }, opts).cidrBlock;
-    for (const port of internalPorts) {
-      gamePortIngress.push(ingressRule(port, [vpcCidrBlock], ' (internal)'));
-    }
-  }
-
-  // HTTPS games — public 443/80 for the in-task Caddy sidecar, only declared
-  // when at least one HTTPS game exists. Order (443 then 80) is deliberate,
-  // not incidental.
-  if (hasHttpsGame(gameServers)) {
-    for (const httpsPort of [443, 80]) {
-      gamePortIngress.push({
-        description: `Caddy sidecar (HTTPS/ACME) port ${httpsPort}/tcp`,
-        fromPort: httpsPort,
-        toPort: httpsPort,
-        protocol: 'tcp',
-        cidrBlocks: ['0.0.0.0/0'],
-      });
-    }
-  }
-
-  // ── Health-check Lambda security group — declared BEFORE `gameServers`
-  // below so its id is in scope for `gameServers`'s own conditional ingress
-  // entries (one per distinct declared health-check port, sourced from this
-  // group rather than the open internet). Same "no inline egress, standalone
-  // rule instead" shape as `efsSeederSg` — see this file's doc.
+  // Declared first so its id is in scope for the per-game ingress below.
   const healthCheckGames = gamesWithHealthChecks(gameServers);
   const healthCheckPorts = [...new Set(Object.values(healthCheckGames).map((config) => config.healthCheck!.port))];
 
@@ -302,18 +264,6 @@ export function defineSecurityGroups(args: DefineSecurityGroupsArgs): SecurityGr
         )
       : undefined;
 
-  if (healthCheckSg) {
-    for (const port of healthCheckPorts) {
-      gamePortIngress.push({
-        description: `Health-check Lambda — port ${port}/tcp`,
-        fromPort: port,
-        toPort: port,
-        protocol: 'tcp',
-        securityGroups: [healthCheckSg.id],
-      });
-    }
-  }
-
   const openEgress = {
     fromPort: 0,
     toPort: 0,
@@ -325,14 +275,34 @@ export function defineSecurityGroups(args: DefineSecurityGroupsArgs): SecurityGr
     `${projectName}-sg`,
     {
       namePrefix: `${projectName}-sg-`,
+      // The name and this text are immutable in EC2: changing either replaces a group that running tasks use.
       description: 'Game server tasks - allows all configured game ports inbound',
       vpcId,
-      ingress: gamePortIngress,
+      // Explicit empty array (not omitted) so an apply also revokes the game-port rules this group once carried.
+      ingress: [],
       egress: [openEgress],
       tags: { Name: `${projectName}-sg` },
     },
     opts,
   );
+
+  // Null prototype, so a legacy game named `__proto__` still becomes an entry.
+  const games = Object.create(null) as Record<string, aws.ec2.SecurityGroup>;
+  for (const [game, config] of Object.entries(gameServers)) {
+    // The `game-` segment keeps a game named e.g. "efs" clear of the stack-wide groups.
+    const name = `${projectName}-game-${game}-sg`;
+    games[game] = new aws.ec2.SecurityGroup(
+      name,
+      {
+        namePrefix: `${name}-`,
+        description: `Inbound rules for game server ${game}`,
+        vpcId,
+        ingress: gameIngress(config, vpcCidrBlocks, healthCheckSg),
+        tags: { Name: name },
+      },
+      opts,
+    );
+  }
 
   // @spec HELPER-REACH-001
   const fileManagerSg = new aws.ec2.SecurityGroup(
@@ -449,6 +419,7 @@ export function defineSecurityGroups(args: DefineSecurityGroupsArgs): SecurityGr
 
   return {
     gameServers: gameServersSg,
+    games,
     fileManager: fileManagerSg,
     efs: efsSg,
     efsSeeder: efsSeederSg,

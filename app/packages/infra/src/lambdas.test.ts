@@ -106,6 +106,7 @@ function buildArgs(
   overrides: Pick<DefineLambdasArgs, 'gameServers' | 'roles' | 'efs' | 'provider'> & Partial<DefineLambdasArgs>,
 ): DefineLambdasArgs {
   return {
+    gameSecurityGroupIds: Object.fromEntries(Object.keys(overrides.gameServers).map((game) => [game, `sg-${game}`])),
     projectName: 'hyveon',
     awsRegion: 'us-east-1',
     vpcCidr: '10.0.0.0/16',
@@ -247,6 +248,7 @@ describe('defineLambdas', () => {
         ECS_CLUSTER: MOCK_NETWORK_INPUTS.ecsClusterName,
         SUBNET_IDS: MOCK_NETWORK_INPUTS.publicSubnetIds.join(','),
         SECURITY_GROUP_ID: MOCK_NETWORK_INPUTS.gameServersSecurityGroupId,
+        GAME_SECURITY_GROUP_IDS: JSON.stringify({ alpha: 'sg-alpha', bravo: 'sg-bravo', charlie: 'sg-charlie', delta: 'sg-delta' }),
         DOMAIN_NAME: 'example.com',
         GAME_NAMES: 'alpha,bravo,charlie,delta',
         CONNECT_MESSAGES: '{}',

@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ModuleRef } from '@nestjs/core';
 import type { EngineEvent, Stack, UpdateSummary, UpOptions, UpResult } from '@pulumi/pulumi/automation/index.js';
-import type { RemoteFileStore, RunLock, RunRecord } from '@hyveon/shared';
+import type { RemoteFileStore, RunLock, RunRecord, StackOutputs } from '@hyveon/shared';
 import { RunLockHeldError } from '@hyveon/shared';
 
 const { mkdirSyncMock, existsSyncMock, writeFileSyncMock, readFileSyncMock, loggerMock } = vi.hoisted(() => ({
@@ -73,15 +73,18 @@ import {
   PulumiPlanHashMismatchError,
   PulumiPlanArtifactStaleError,
   PulumiEngineVersionMismatchError,
+  PulumiRunningGamesError,
   StalePlanError,
   PulumiRunPersistError,
   PulumiPreflightMarkerError,
   RUN_RECORD_PERSISTER,
   RUN_LOCK_SERVICE,
   CONFIG_CACHE_INVALIDATOR,
+  GAME_TASK_LOOKUP,
   type RunRecordPersister,
   type RunLockService,
   type ConfigCacheInvalidator,
+  type GameTaskLookup,
 } from './PulumiService.js';
 import { PulumiUnrecognizedLockError } from './PulumiLockRecovery.js';
 import { REMOTE_FILE_STORE } from '../modules/cloud-provider.tokens.js';
@@ -89,6 +92,7 @@ import type { PulumiWorkspaceService } from './PulumiWorkspaceService.js';
 import type { PulumiEngineService } from './PulumiEngineService.js';
 import { ElectronStoreService } from './ElectronStoreService.js';
 import { SafeStorageService } from './SafeStorageService.js';
+import { stackOutputs } from '../testing/stack-outputs.fixture.js';
 
 /** Fixed OS identity — see the `node:os` mock above for why this must be a fixed, known value. */
 const TEST_USERNAME = 'test-initiator';
@@ -206,6 +210,20 @@ function makeConfigCacheInvalidator(): ConfigCacheInvalidator & { invalidateCach
   return { invalidateCache: vi.fn(() => {}) };
 }
 
+/**
+ * `GameTaskLookup` stub. A game listed in `running` has a task, one in `unreadable` rejects, and any other is stopped.
+ */
+function makeGameTaskLookup(
+  games: { running?: string[]; unreadable?: string[] } = {},
+): GameTaskLookup & { findRunningTaskOrThrow: ReturnType<typeof vi.fn> } {
+  return {
+    findRunningTaskOrThrow: vi.fn(async (_cluster: string, game: string) => {
+      if (games.unreadable?.includes(game)) throw new Error('ecs down');
+      return games.running?.includes(game) ? { taskArn: `arn:${game}` } : null;
+    }),
+  };
+}
+
 /** Stub `PulumiEngineService` — `resolve()` resolves a no-op command, `getResolvedVersion()` returns `version` (defaulting to the matching `ENGINE_VERSION`). */
 function makeEngine(
   version: string | null = ENGINE_VERSION,
@@ -217,22 +235,24 @@ function makeEngine(
 }
 
 /**
- * Stub `ModuleRef` routing `.get(token, { strict: false })` to the four
+ * Stub `ModuleRef` routing `.get(token, { strict: false })` to the
  * lazily-resolved dependencies `apply()` uses — mirrors
- * `PulumiService.preview.test.ts`'s identical pattern, extended with the two
- * additional tokens `apply()` needs (`RUN_LOCK_SERVICE`, `CONFIG_CACHE_INVALIDATOR`).
+ * `PulumiService.preview.test.ts`'s identical pattern, extended with the
+ * additional tokens `apply()` needs.
  */
 function makeModuleRef(deps: {
   runRecordPersister: RunRecordPersister;
   remoteFileStore: RemoteFileStore;
   runLockService: RunLockService;
   configCacheInvalidator: ConfigCacheInvalidator;
+  gameTaskLookup: GameTaskLookup;
 }): ModuleRef {
   const get = vi.fn((token: unknown) => {
     if (token === RUN_RECORD_PERSISTER) return deps.runRecordPersister;
     if (token === REMOTE_FILE_STORE) return deps.remoteFileStore;
     if (token === RUN_LOCK_SERVICE) return deps.runLockService;
     if (token === CONFIG_CACHE_INVALIDATOR) return deps.configCacheInvalidator;
+    if (token === GAME_TASK_LOOKUP) return deps.gameTaskLookup;
     throw new Error(`ModuleRef.get() called with an unexpected token: ${String(token)}`);
   });
   return { get } as unknown as ModuleRef;
@@ -310,7 +330,10 @@ function resOutputsEvent(op: 'create' | 'update' | 'delete' | 'same', urn = 'urn
   };
 }
 
-/** Constructs `PulumiService` with every dependency stubbed. */
+/**
+ * Constructs `PulumiService` with every dependency stubbed. `deployedOutputs` is what the running-game check reads; it
+ * defaults to a stack that was never deployed, so `getOrCreateStack` is only ever called for the apply itself.
+ */
 function makeService(opts: {
   workspace: PulumiWorkspaceService;
   store?: ElectronStoreService;
@@ -318,19 +341,32 @@ function makeService(opts: {
   remoteFileStore?: ReturnType<typeof makeRemoteFileStore>;
   runLockService?: ReturnType<typeof makeRunLockService>;
   configCacheInvalidator?: ReturnType<typeof makeConfigCacheInvalidator>;
+  gameTaskLookup?: ReturnType<typeof makeGameTaskLookup>;
   engine?: ReturnType<typeof makeEngine>;
+  deployedOutputs?: StackOutputs | null | Error;
 }): PulumiService {
   const runRecordPersister = opts.runRecordPersister ?? makeRunRecordPersister();
   const remoteFileStore = opts.remoteFileStore ?? makeRemoteFileStore();
   const runLockService = opts.runLockService ?? makeRunLockService();
   const configCacheInvalidator = opts.configCacheInvalidator ?? makeConfigCacheInvalidator();
   const engine = opts.engine ?? makeEngine();
-  return new PulumiService(
+  const service = new PulumiService(
     opts.workspace,
     opts.store ?? makeFullyConfiguredStore(),
-    makeModuleRef({ runRecordPersister, remoteFileStore, runLockService, configCacheInvalidator }),
+    makeModuleRef({
+      runRecordPersister,
+      remoteFileStore,
+      runLockService,
+      configCacheInvalidator,
+      gameTaskLookup: opts.gameTaskLookup ?? makeGameTaskLookup(),
+    }),
     engine,
   );
+  const { deployedOutputs = null } = opts;
+  const readOutputs = vi.spyOn(service, 'getStackOutputsStrict');
+  if (deployedOutputs instanceof Error) readOutputs.mockRejectedValue(deployedOutputs);
+  else readOutputs.mockResolvedValue(deployedOutputs);
+  return service;
 }
 
 /** Drains an `apply()` async generator to completion, collecting every yielded chunk plus the final return value. */
@@ -619,6 +655,104 @@ describe('PulumiService.apply pre-flight marker (issue #399)', () => {
     expect(runLockService.releaseRun).toHaveBeenCalledWith(PLAN_RUN_ID);
     expect(workspace.getOrCreateStack).not.toHaveBeenCalled();
     expect(runRecordPersister.writePreflightMarker).not.toHaveBeenCalled();
+  });
+});
+
+/** Arranges an apply against a deployed stack: its `outputs`, the games the configuration being applied declares, and each game's task state. */
+function arrangeDeployedApply(opts: {
+  outputs: StackOutputs | null | Error;
+  declared: string[];
+  running?: string[];
+  unreadable?: string[];
+}) {
+  const up = vi.fn(makeHappyPathUp());
+  const gameServers = Object.fromEntries(opts.declared.map((game) => [game, { ports: [] }]));
+  const body = new TextEncoder().encode(JSON.stringify({ hostedZoneName: 'example.com', gameServers }));
+  const remoteFileStore = makeRemoteFileStore({ get: vi.fn().mockResolvedValue({ body, etag: 'etag-1' }) });
+  const runLockService = makeRunLockService();
+  const gameTaskLookup = makeGameTaskLookup(opts);
+  const service = makeService({
+    workspace: makeWorkspace(up),
+    remoteFileStore,
+    runLockService,
+    gameTaskLookup,
+    deployedOutputs: opts.outputs,
+  });
+  return { up, runLockService, gameTaskLookup, apply: () => collectApplyChunks(service.apply(PLAN_RUN_ID, PLAN_HASH)) };
+}
+
+describe('PulumiService.apply running-game check', () => {
+  const PRE_PER_GAME = stackOutputs({ gameNames: ['minecraft', 'valheim', 'vein'], gameSecurityGroupIds: null });
+  const PER_GAME = { ...PRE_PER_GAME, gameSecurityGroupIds: { minecraft: 'sg-m', valheim: 'sg-v', vein: 'sg-n' } };
+
+  // @spec IAC-RUN-GATE-016
+  it('should refuse before taking the lock, naming every running game, when the stack predates per-game groups', async () => {
+    const { apply, up, runLockService, gameTaskLookup } = arrangeDeployedApply({
+      outputs: PRE_PER_GAME,
+      declared: ['minecraft', 'valheim', 'vein'],
+      running: ['minecraft', 'vein'],
+    });
+
+    await expect(apply()).rejects.toBeInstanceOf(PulumiRunningGamesError);
+    await expect(apply()).rejects.toThrow(/still running: minecraft, vein\. Stop them, then apply again\./);
+    expect(gameTaskLookup.findRunningTaskOrThrow).toHaveBeenCalledWith('game-cluster', 'valheim');
+    expect(runLockService.createRun).not.toHaveBeenCalled();
+    expect(up).not.toHaveBeenCalled();
+  });
+
+  // @spec IAC-RUN-GATE-017, IAC-RUN-GATE-018
+  it('should refuse only for a running game the new configuration removes once per-game groups exist', async () => {
+    const { apply, runLockService, gameTaskLookup } = arrangeDeployedApply({
+      outputs: PER_GAME,
+      declared: ['minecraft', 'valheim'],
+      running: ['minecraft', 'vein'],
+    });
+
+    await expect(apply()).rejects.toThrow(/still running: vein\. Stop it, then apply again\./);
+    expect(gameTaskLookup.findRunningTaskOrThrow.mock.calls).toEqual([['game-cluster', 'vein']]);
+    expect(runLockService.createRun).not.toHaveBeenCalled();
+  });
+
+  // @spec IAC-RUN-GATE-018
+  it('should apply while a still-declared game runs once per-game groups exist', async () => {
+    const { apply, up } = arrangeDeployedApply({
+      outputs: PER_GAME,
+      declared: ['minecraft', 'valheim', 'vein'],
+      running: ['minecraft'],
+    });
+
+    await apply();
+    expect(up).toHaveBeenCalledTimes(1);
+  });
+
+  // @spec IAC-RUN-GATE-019
+  it('should look up no game when the stack has no outputs', async () => {
+    const { apply, up, gameTaskLookup } = arrangeDeployedApply({ outputs: null, declared: ['minecraft'], running: ['minecraft'] });
+
+    await apply();
+    expect(gameTaskLookup.findRunningTaskOrThrow).not.toHaveBeenCalled();
+    expect(up).toHaveBeenCalledTimes(1);
+  });
+
+  // @spec IAC-RUN-GATE-019
+  it('should warn naming the game and proceed when its status cannot be read', async () => {
+    const { apply, up } = arrangeDeployedApply({ outputs: PRE_PER_GAME, declared: ['minecraft'], unreadable: ['valheim'] });
+
+    await apply();
+    expect(loggerMock.warn).toHaveBeenCalledWith(expect.stringContaining('could not check whether a game is running'), {
+      game: 'valheim',
+      error: 'ecs down',
+    });
+    expect(up).toHaveBeenCalledTimes(1);
+  });
+
+  // @spec IAC-RUN-GATE-020
+  it('should refuse before taking the lock when the deployed stack outputs cannot be read', async () => {
+    const { apply, up, runLockService } = arrangeDeployedApply({ outputs: new Error('state timeout'), declared: ['minecraft'] });
+
+    await expect(apply()).rejects.toThrow('Could not read the deployed stack to check for running games: state timeout');
+    expect(runLockService.createRun).not.toHaveBeenCalled();
+    expect(up).not.toHaveBeenCalled();
   });
 });
 

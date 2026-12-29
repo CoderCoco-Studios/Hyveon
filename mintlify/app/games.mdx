@@ -109,20 +109,17 @@ A port's `protocol` must be exactly `tcp`, `udp` or `icmp`. A hand-edited `deplo
 
 #### ICMP entries (ping reachability)
 
-Selecting `ICMP` for a row relabels the numeric field **ICMP type** instead of **Container port**, prefills it with `8` if it's still blank, and shows a hint underneath: *"8 = echo request (ping)"*. An ICMP row never becomes an ECS port mapping — it only opens an ICMP ingress rule on the security group, for the type you declared (`0`–`255`; `8` is a standard ping). This is for a game whose community or server-browser tooling pings the server to check it's alive (Palworld's server browser is the reference case): declaring `{ "container": 8, "protocol": "icmp" }` opens ICMP echo without exposing or mapping any container port for it. The numeric field enforces the same `0`–`255` range as any other ICMP type — entering an out-of-range value blocks the step with `ICMP type must be an integer between 0 and 255`.
+Selecting `ICMP` for a row relabels the numeric field **ICMP type** instead of **Container port**, prefills it with `8` if it's still blank, and shows a hint underneath: *"8 = echo request (ping)"*. An ICMP row never becomes an ECS port mapping — it only opens an ICMP ingress rule on the game's security group, for the type you declared (`0`–`255`; `8` is a standard ping). This is for a game whose community or server-browser tooling pings the server to check it's alive (Palworld's server browser is the reference case): declaring `{ "container": 8, "protocol": "icmp" }` opens ICMP echo without exposing or mapping any container port for it. The numeric field enforces the same `0`–`255` range as any other ICMP type — entering an out-of-range value blocks the step with `ICMP type must be an integer between 0 and 255`.
 
 An `icmp` entry cannot be combined with `https: true` on the same game — the existing rule that a port on an HTTPS game must be `tcp` or `udp` still applies (see below), so switching a game to HTTPS with an ICMP row declared blocks the step.
 
 Listing the same port twice in one game is a hard block: `Port 25565/tcp collides with ports[0] in the same game server.`
 
-Different games **can** use the same port, even while both are running, because each game runs with its own IP address and hostname. All games do share one firewall, though, so a port that is `Public` in one game and `VPC-only` in another is open to the internet for both. The row shows an amber warning when that applies, and you can still continue:
+Different games **can** use the same port, even while both are running, because each game runs with its own IP address, hostname and firewall. A port can be `Public` in one game and `VPC-only` in another, and changing one game's ports never opens or closes anything on another.
 
-- You choose `Public` and another game has it as `VPC-only`: `Port 7777/udp is VPC-only in "satisfactory". All games share one firewall, so making it public here also opens it to the internet for "satisfactory".`
-- You choose `VPC-only` and another game has it as `Public`: `Port 7777/udp is public in "satisfactory". All games share one firewall, so it stays open to the internet for this game too.`
+Zero ports is technically allowed by the wizard — you can advance without adding any — but a server with no declared ports will not be reachable.
 
-This applies to `ICMP` rows as well. Note that zero ports is technically allowed by the wizard — you can advance without adding any — but a server with no declared ports will not be reachable.
-
-Below the port rows, an **Enable HTTPS (Caddy sidecar)** checkbox sets the game's `https` flag. Checking it shows an amber warning: enabling HTTPS opens ports 443 and 80 to the internet for the **whole stack**, not only this game; the web port is not directly reachable from outside (it is reached through the sidecar on 443); additional ports follow their own visibility; and on first boot the task performs a Let's Encrypt (ACME) issuance, which requires the game's hostname to resolve to the running task.
+Below the port rows, an **Enable HTTPS (Caddy sidecar)** checkbox sets the game's `https` flag. Checking it shows an amber warning: enabling HTTPS opens ports 443 and 80 to the internet for this game only; the web port is not directly reachable from outside (it is reached through the sidecar on 443); additional ports follow their own visibility; and on first boot the task performs a Let's Encrypt (ACME) issuance, which requires the game's hostname to resolve to the running task.
 
 Checking it also changes the rest of the step:
 
@@ -284,7 +281,7 @@ On the Review step, Submit is disabled unless the whole draft is clean.
 
 If the server rejects the submission, the dialog stays open with your draft intact and jumps to the earliest step that has a problem, with the message rendered against the offending field. When the problems span more than one step, a banner above the step lists every affected step so you can visit each one.
 
-The wizard compares the name and ports with the games already declared. If that list cannot be loaded, a banner at the top of the dialog says so: name and HTTPS port conflicts are then only caught when you submit, and mixed port visibility is not checked at all.
+The wizard checks the name against the games already declared. If that list cannot be loaded, a banner at the top of the dialog says so, and a name that is already taken is then only reported when you submit.
 
 ### Draft autosave
 
@@ -493,7 +490,7 @@ Above the save button:
 > Saving only updates `deployment-config.json` — visit **Infrastructure** to
 > apply this change to the live server.
 
-**Save changes** writes the versioned JSON configuration object (`deployment-config.json`, in your S3 configuration bucket) and returns you to the read-only view with the new values — it does **not** touch AWS by itself. A separate plan/apply run from the [Infrastructure](/app/infrastructure) page is still required to make the change live, the same as adding a game. Ports declared in this form are compared with every *other* game's, with the same visibility warning as the wizard; if the other games cannot be loaded, a banner says so.
+**Save changes** writes the versioned JSON configuration object (`deployment-config.json`, in your S3 configuration bucket) and returns you to the read-only view with the new values — it does **not** touch AWS by itself. A separate plan/apply run from the [Infrastructure](/app/infrastructure) page is still required to make the change live, the same as adding a game. Ports declared in this form affect only this game.
 
 ## Removing a game
 
@@ -503,6 +500,8 @@ Above the save button:
 > This deletes the `minecraft` entry from `deployment-config.json`. The deployed AWS
 > resources stay live until an operator applies the change from the
 > **Infrastructure** page.
+
+Stop the game before you apply the removal: an apply that removes a running game is [refused](/app/infrastructure#when-a-running-game-blocks-the-apply).
 
 Below the text is a single input whose placeholder is the game's own name. You must type the game name **exactly** — the match is case-sensitive and untrimmed — before the **Remove game** button becomes clickable.
 

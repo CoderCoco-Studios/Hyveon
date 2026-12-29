@@ -74,6 +74,7 @@ export async function buildProviderConfig(
     ecsClusterName: outputs.ecsClusterName,
     subnetIds: outputs.subnetIds.join(','),
     securityGroupId: outputs.securityGroupId,
+    gameSecurityGroupIds: outputs.gameSecurityGroupIds,
     discordTableName: outputs.discordTableName,
     domainName: outputs.domainName,
   };

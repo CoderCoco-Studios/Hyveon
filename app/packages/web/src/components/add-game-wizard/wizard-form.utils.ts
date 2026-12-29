@@ -59,7 +59,7 @@ export type WizardStep = AddGameWizardStep;
  */
 export type WizardMode = 'create' | 'edit';
 
-/** Placeholder name used to validate a draft before the operator has typed one, so the cross-game self-exclusion check never accidentally matches a real existing game. */
+/** Placeholder name used to validate a draft before the operator has typed one. */
 const DRAFT_NAME_PLACEHOLDER = '__draft__';
 
 /**
@@ -380,8 +380,8 @@ export function affectedStepsForIssues(issues: readonly { path: string }[]): Wiz
  * `@hyveon/shared/gameServerValidator` so this can never drift from the
  * server-side rule the way it once did), and not already used by another
  * declared game. This lives outside {@link validateGameServer} because that
- * function treats `name` purely as the map key for self-exclusion in the
- * cross-game port checks, not as a field to validate in its own right.
+ * function treats `name` purely as the map key, not as a field to validate in
+ * its own right.
  *
  * In `'edit'` {@link mode}, returns no issues at all — see {@link WizardMode}'s
  * doc for why an already-declared game's immutable name must never be
@@ -520,8 +520,7 @@ function checkIcmpPortType(ports: WizardDraftPort[]): GameServerValidationIssue[
  * every structural/business rule {@link validateGameServer} enforces
  * (Fargate cpu/memory pairing, absolute volume/file_seed paths, its own
  * internal call to the same connect_message placeholder check, and port
- * collisions — both within the draft's own `ports` list and against
- * `existingGames`). Returns every issue found, unfiltered by step, deduped
+ * collisions within the draft's own `ports` list). Returns every issue found, unfiltered by step, deduped
  * by `path`+`message` — this only matters because `validateGameServer`'s
  * failure result isn't limited to structural parse failures: a structurally
  * complete draft can still fail on a pure business-rule violation, and in
@@ -545,7 +544,7 @@ export function validateWizardDraft(
   }
 
   const name = draft.name.trim().length > 0 ? draft.name.trim() : DRAFT_NAME_PLACEHOLDER;
-  const result = validateGameServer(name, toProposedEntry(draft), existingGames);
+  const result = validateGameServer(name, toProposedEntry(draft));
   if (!result.success) {
     // Drop the shared checkIcmpPortRules issue at any path checkIcmpPortType already covered above (see that function's doc).
     const icmpPortTypePaths = new Set(icmpPortTypeIssues.map((issue) => issue.path));
@@ -633,7 +632,7 @@ export function validateResourcesStep(
   return validateStep('resources', draft, existingGames, mode);
 }
 
-/** Validates the "Networking" step: `webPort` (https games) and `ports`, including collisions within the draft and against `existingGames`. */
+/** Validates the "Networking" step: `webPort` (https games) and `ports`, including collisions within the draft. */
 export function validateNetworkingStep(
   draft: WizardDraft,
   existingGames: GameServer[],

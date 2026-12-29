@@ -32,11 +32,9 @@ function renderForm(ui: ReactElement): RenderResult {
 }
 
 /**
- * Stub for the `@/api.service.js` module: `games()` backs the
- * other-declared-games fetch the form fires on mount (used for the
- * cross-game port checks), and `updateGame()` backs the "Save
- * changes" button. Both are reset to a "happy" default in `beforeEach` and
- * overridden per test.
+ * Stub for the `@/api.service.js` module: `updateGame()` backs the "Save
+ * changes" button and is overridden per test; `games()` exists only to assert
+ * that the form never calls it.
  */
 const apiMock = vi.hoisted(() => ({
   games: vi.fn(),
@@ -78,39 +76,31 @@ function samplePayloadConfig() {
 
 describe('EditGameForm', () => {
   beforeEach(() => {
-    apiMock.games.mockResolvedValue({ games: [] });
+    apiMock.games.mockReset();
     apiMock.updateGame.mockReset();
   });
 
   // @spec GAME-PORT-016
-  it('should warn about another game keeping a shared port VPC-only, and still allow saving, after StrictMode double-invokes the mount effect', async () => {
-    apiMock.games.mockResolvedValue({
-      games: [
-        {
-          name: 'othergame',
-          declared: true,
-          deployed: false,
-          config: sampleGame({ name: 'othergame', ports: [{ container: 25565, protocol: 'tcp', visibility: 'internal' }] }),
-        },
-      ],
-    });
+  it('should neither load nor mention other games, whose ports cannot affect this one', async () => {
+    renderForm(<EditGameForm game={sampleGame()} />);
 
-    renderForm(
-      <StrictMode>
-        <EditGameForm game={sampleGame()} />
-      </StrictMode>,
-    );
-
-    expect(await screen.findByText(/VPC-only in "othergame"/)).toBeInTheDocument();
+    expect(await screen.findByLabelText('Container port')).toHaveValue(25565);
+    expect(apiMock.games).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   });
 
-  // @spec GAME-PORT-018
-  it.each(['IPC unavailable', ''])('should say that port visibility was not compared when loading the other games fails with "%s"', async (message) => {
-    apiMock.games.mockRejectedValue(new Error(message));
-    renderForm(<EditGameForm game={sampleGame()} />);
+  it('should still report a successful save after StrictMode double-invokes the mount effect', async () => {
+    apiMock.updateGame.mockResolvedValue({ ok: true, game: sampleGame(), games: [] });
+    const onSaved = vi.fn();
+    renderForm(
+      <StrictMode>
+        <EditGameForm game={sampleGame()} onSaved={onSaved} />
+      </StrictMode>,
+    );
 
-    expect(await screen.findByText(new RegExp(`Could not load the other games: ${message || 'unknown error'}\\..*visibility`))).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   });
 
   // @spec GAME-RES-005, GAME-ENV-004

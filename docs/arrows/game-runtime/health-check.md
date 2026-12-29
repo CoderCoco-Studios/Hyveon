@@ -37,15 +37,15 @@ The health-check Lambda takes the task's private IP from the watchdog's invoke p
   - `app/packages/web/src/components/add-game-wizard/health-check-fields.component.tsx`
 
 ### Cited from other leaves
-- `app/packages/infra/src/lambdas.ts` (`iac/program`): conditional function, log group, env map (`lambdas.ts:529-557`), watchdog `HEALTH_CHECKS` / `HEALTH_CHECK_FUNCTION_NAME` env.
+- `app/packages/infra/src/lambdas.ts` (`iac/program`): conditional function, log group, env map (`lambdas.ts:538-566`), watchdog `HEALTH_CHECKS` / `HEALTH_CHECK_FUNCTION_NAME` env.
 - `app/packages/infra/src/iam.ts` (`iac/program`): conditional single role (`iam.ts:387-395`) and policy with cluster-scoped `ecs:DescribeTasks` plus exact-ARN `secretsmanager:GetSecretValue` (`iam.ts:602-630`).
-- `app/packages/infra/src/securityGroups.ts`, `app/packages/infra/src/network.ts` (`iac/program`): health-check SG, per-port egress rules (`securityGroups.ts:283-314`, `:430-446`), public subnets only (`network.ts:132`).
+- `app/packages/infra/src/securityGroups.ts`, `app/packages/infra/src/network.ts` (`iac/program`): health-check SG, per-port egress rules (`securityGroups.ts:249-266`, `:399-415`), public subnets only (`network.ts:132`).
 - `app/packages/lambda/watchdog/src/handler.ts` (`game-runtime/watchdog`): sole invoker, `invokeHealthCheck` fail-active wrapper (`handler.ts:113-144`), sequential per-task loop (`handler.ts:203-216`).
 - `app/packages/shared/src/aws/ecsTask.ts` (`game-runtime/task-and-dns`): `getTaskPrivateIp`.
 - `app/packages/shared/src/env.ts` (`iac/program`): `requireEnv` (`env.ts:17-21`).
 - `app/packages/shared/src/gameServerConfig.ts`, `app/packages/shared/src/gameServerValidator.ts` (`game-server`): `GameServerHealthCheck(Auth)` shape, JSONPath regex (`gameServerValidator.ts:114`), cross-field rules.
-- `app/packages/desktop-main/src/services/GamesWriteService.ts` (`game-server`): calls `upsertHealthCheckAuthSecret` / `deleteHealthCheckAuthSecret` (`GamesWriteService.ts:35`, `:513-535`).
-- `app/packages/web/src/components/add-game-wizard/networking-step.component.tsx` (`game-server`): hosts `HealthCheckFields` (`networking-step.component.tsx:320`).
+- `app/packages/desktop-main/src/services/GamesWriteService.ts` (`game-server`): calls `upsertHealthCheckAuthSecret` / `deleteHealthCheckAuthSecret` (`GamesWriteService.ts:33`, `:507-529`).
+- `app/packages/web/src/components/add-game-wizard/networking-step.component.tsx` (`game-server`): hosts `HealthCheckFields` (`networking-step.component.tsx:301`).
 - `docs/docs/components/lambdas.md` (`## health-check`, lines 290-363).
 
 ## Architecture
@@ -57,9 +57,9 @@ The health-check Lambda takes the task's private IP from the watchdog's invoke p
 2. `lambda/health-check/src/engine.ts`: pure verdict function `evaluateHealthCheck` (`engine.ts:156`), restricted JSONPath tokenizer (`engine.ts:34-60`), operator table (`engine.ts:106-142`); reasons never carry response values (`engine.ts:7-12`).
 3. `shared/src/secrets/secretsStore.ts`: app-owned credential lifecycle: deterministic name `hyveon-{game}-healthcheck-auth` (`secretsStore.ts:94-96`), `upsertHealthCheckAuthSecret` with put / restore-if-pending-deletion / create fallback (`secretsStore.ts:144-174`), `deleteHealthCheckAuthSecret` with default recovery window (`secretsStore.ts:184-194`).
 4. `web/src/components/add-game-wizard/health-check-fields.component.tsx`: presentational subsection of the networking step: scheme, port, method, timeout, path, condition, and auth type (`none` / `raw` / `basic` / `bearer`, `health-check-fields.component.tsx:31-36`) with write-only secret inputs.
-5. `infra/src/lambdas.ts:529-557` (cited): the function, 30 s timeout, `vpcConfig` in public subnets, env `{ AWS_REGION_ }` only.
+5. `infra/src/lambdas.ts:538-566` (cited): the function, 30 s timeout, `vpcConfig` in public subnets, env `{ AWS_REGION_ }` only.
 6. `infra/src/iam.ts:387-395`, `:602-630` (cited): single conditional role and least-privilege policy.
-7. `infra/src/securityGroups.ts:283-314`, `:430-446` (cited): health-check SG with no inline egress, one standalone egress rule per distinct declared port toward `gameServersSg`, matching ingress on the game SG.
+7. `infra/src/securityGroups.ts:249-266`, `:399-415` (cited): health-check SG with no inline egress, one standalone egress rule per distinct declared port toward `gameServersSg`, matching ingress on each opted-in game's own SG for that game's port only.
 8. `lambda/watchdog/src/handler.ts:113-144` (cited): synchronous `RequestResponse` invoke; any invoke failure, `FunctionError`, or malformed payload is fail-active.
 
 ## Spec Coverage
@@ -82,7 +82,7 @@ The health-check Lambda takes the task's private IP from the watchdog's invoke p
 
 ## Key Findings
 
-1. **(Resolved, `RT-HEALTH-PROV-003`) Lambda could not initialise: `ECS_CLUSTER` was required at module load but never provided.** `handler.ts:40` calls `requireEnv('ECS_CLUSTER')` at module scope, and `requireEnv` throws on an unset var (`shared/src/env.ts:17-21`). Infra sets only `{ AWS_REGION_: awsRegion }` (`infra/src/lambdas.ts:568`), and `infra/src/lambdas.test.ts:832` pins the env to exactly `{ AWS_REGION_: 'us-east-1' }`. `docs/docs/components/lambdas.md:296` also says "`AWS_REGION_` only". The handler test masks it by setting `ECS_CLUSTER` before import (`handler.test.ts:18-20`). Every invoke therefore fails at init; the watchdog sees `FunctionError` and treats the game as active (`watchdog/src/handler.ts:131-143`), so health-checked games are never auto-stopped. Sweep-8 claim verified in code.
+1. **(Resolved, `RT-HEALTH-PROV-003`) Lambda could not initialise: `ECS_CLUSTER` was required at module load but never provided.** `handler.ts:40` calls `requireEnv('ECS_CLUSTER')` at module scope, and `requireEnv` throws on an unset var (`shared/src/env.ts:17-21`). Infra sets only `{ AWS_REGION_: awsRegion }` (`infra/src/lambdas.ts:577`), and `infra/src/lambdas.test.ts:832` pins the env to exactly `{ AWS_REGION_: 'us-east-1' }`. `docs/docs/components/lambdas.md:296` also says "`AWS_REGION_` only". The handler test masks it by setting `ECS_CLUSTER` before import (`handler.test.ts:18-20`). Every invoke therefore fails at init; the watchdog sees `FunctionError` and treats the game as active (`watchdog/src/handler.ts:131-143`), so health-checked games are never auto-stopped. Sweep-8 claim verified in code.
 2. **(Resolved, `RT-HEALTH-PROV-004`) AWS API reachability.** The watchdog resolves the task's private IP from its own `DescribeTasks` result and passes it in the payload, so the function has no ECS call, no `ecs:` IAM and env `{ AWS_REGION_ }` only. A Secrets Manager interface endpoint (subnet 0, private DNS, ingress 443 from the VPC CIDR) exists only while a game declares `healthCheck.auth.secretArn`; `secretsEndpoint.ts` declares it with the health-check group's 443 egress rule. Games without `auth` add no cost.
 3. **(Resolved, `RT-WATCHDOG-HC-006`, `RT-HEALTH-FAIL-005`) The watchdog run is time-bounded.** The watchdog spends at most 40 s per run on health-check invokes (each aborted at the remaining budget; later health-checked tasks read failure-derived active), the secret fetch has a 5 s overall deadline and the function timeout is 30 s.
 4. **Fail-active everywhere except `exists`.** Every engine failure path returns `active: true, failureDerived: true` (`engine.ts:157-203`) and the handler catch does the same (`handler.ts:178-187`). The `exists` operator alone treats an unresolved path as a conclusive idle verdict (`engine.ts:175-178`), so a typo in `jsonPath` with `exists` reads as "idle" rather than as a fault. This matches the spec's operator semantics but is the one route by which a misconfigured check can stop a server.
@@ -90,7 +90,7 @@ The health-check Lambda takes the task's private IP from the watchdog's invoke p
 6. **3xx is fail-active by design.** `redirect: 'manual'` (`handler.ts:170`) plus the 2xx-only gate (`engine.ts:157-163`) makes any redirect a failed check; documented in `lambdas.md` step 3.
 7. **Host is never taken from config.** The URL host is the payload's `privateIp`, accepted only when `net.isIPv4` accepts it as received and it lies inside the `VPC_CIDR` block (`RT-HEALTH-HTTP-012`), and the declared `path` cannot change the authority (`RT-HEALTH-HTTP-006`, `-007`, `-008`, `-011`).
 9. **Region fallback chain duplicated.** `handler.ts:34-37` repeats the `AWS_REGION_ ?? AWS_REGION ?? AWS_DEFAULT_REGION ?? 'us-east-1'` chain also found in `secretsStore.ts:25-27` and every other Lambda handler (sweep-8).
-10. **`secretsStore.ts` mixes two leaves.** Health-check helpers (`secretsStore.ts:94-194`) share a file with Discord helpers; `getBotToken`, `putBotToken`, `putPublicKey`, `invalidateSecretsCache` (`secretsStore.ts:63-91`) have no non-test caller in `app/packages`. The module is re-exported from the barrel (`shared/src/index.ts:35`), while `GamesWriteService` deep-imports it (`GamesWriteService.ts:35`).
+10. **`secretsStore.ts` mixes two leaves.** Health-check helpers (`secretsStore.ts:94-194`) share a file with Discord helpers; `getBotToken`, `putBotToken`, `putPublicKey`, `invalidateSecretsCache` (`secretsStore.ts:63-91`) have no non-test caller in `app/packages`. The module is re-exported from the barrel (`shared/src/index.ts:35`), while `GamesWriteService` deep-imports it (`GamesWriteService.ts:33`).
 11. **Secret name hard-codes `hyveon-`.** `healthCheckAuthSecretName` returns `hyveon-${gameId}-healthcheck-auth` (`secretsStore.ts:95`) regardless of the infra `projectName`; harmless because IAM scopes to the persisted ARN (`iam.ts:602-604`), but two deployments in one account and region would collide on a shared game id `[inferred]`.
 12. **Wizard gaps.** The "app stores this as a Secrets Manager secret" hint is duplicated for basic and bearer (`health-check-fields.component.tsx`). The timeout field now shows its validation message (`RT-HEALTH-REDACT-004`).
 

@@ -7,16 +7,16 @@ prefix: IAC-PROGRAM
 
 ## Context and Design Philosophy
 
-The infrastructure program is the single description of every AWS resource Hyveon owns. It is an inline Pulumi Automation API program in `@hyveon/infra`: `createInfraProgram(config, options)` returns a `PulumiFn` closure whose whole body is `defineAll` followed by `buildStackOutputs` (`app/packages/infra/src/program.ts:556-561`). The closure turns one `DeploymentConfig` into a resource graph and returns the `StackOutputs` the desktop app reads back to find what it built.
+The infrastructure program is the single description of every AWS resource Hyveon owns. It is an inline Pulumi Automation API program in `@hyveon/infra`: `createInfraProgram(config, options)` returns a `PulumiFn` closure whose whole body is `defineAll` followed by `buildStackOutputs` (`app/packages/infra/src/program.ts:565-570`). The closure turns one `DeploymentConfig` into a resource graph and returns the `StackOutputs` the desktop app reads back to find what it built.
 
 It exists so that a game is one map entry. Every per-game resource (task definition, log groups, EFS access points, Caddy certificate storage, efs-seeder function, security-group rules) is produced by iterating `config.gameServers`, the `DeploymentConfig.gameServers` single source of truth named in CLAUDE.md. Nothing in this leaf is per-game hand-written.
 
 What it owns:
 
-- The resource graph and its dependency order (`program.ts:155-357`).
-- The `StackOutputs` contract (`app/packages/shared/src/stackOutputs.ts:39-168`) and its compile-time completeness check (`program.ts:390`).
+- The resource graph and its dependency order (`program.ts:155-358`).
+- The `StackOutputs` contract (`app/packages/shared/src/stackOutputs.ts:39-174`) and its compile-time completeness check (`program.ts:391`).
 - The environment wire format each Lambda receives, and the Lambda-side parsers for it (`app/packages/shared/src/env.ts:16-64`, `app/packages/shared/src/envJson.ts:22`).
-- The shared Lambda bundler that produces the `dist/handler.cjs` artefacts this program zips (`app/packages/lambda/buildLambda.mjs:12-27`, `lambdas.ts:232-245`).
+- The shared Lambda bundler that produces the `dist/handler.cjs` artefacts this program zips (`app/packages/lambda/buildLambda.mjs:12-27`, `lambdas.ts:234-247`).
 
 What it deliberately does not own:
 
@@ -24,7 +24,7 @@ What it deliberately does not own:
 - The `DeploymentConfig` type, its persistence as `deployment-config.json` and its read-time normalisers (`deployment-config` leaf). This program trusts what it is given; `ecs.ts:140-145` throws if an `https: true` game arrives without `webPort`, because only the normalising read path fills it.
 - What a game is (`game-server` leaf), including the env-token catalogue and `ingressPorts` it calls.
 - Lambda handler behaviour. `discord-bot`, `game-runtime/task-and-dns`, `game-runtime/watchdog`, `game-runtime/health-check` and `helper-task` own their handlers; this leaf owns only their roles, env, triggers and network placement.
-- The runs table. `BootstrapService.ensureRunsTable` creates it over the SDK before the first apply; `dynamodb.ts:6-28` documents the schema for parity only, and the `runsTableName` output is computed from config, not read off a resource (`program.ts:516`).
+- The runs table. `BootstrapService.ensureRunsTable` creates it over the SDK before the first apply; `dynamodb.ts:6-28` documents the schema for parity only, and the `runsTableName` output is computed from config, not read off a resource (`program.ts:524`).
 - Per-game DNS records, which the update-dns Lambda writes.
 
 CLAUDE.md invariants that live here:
@@ -34,7 +34,7 @@ CLAUDE.md invariants that live here:
 | No persistent ECS Service | `ecs.ts` declares `aws.ecs.TaskDefinition` only (`ecs.ts:21-25`, `ecs.ts:333-346`) |
 | DNS records are Lambda-managed | `route53.ts` declares zero `aws.route53.Record` resources, only `getZoneOutput` (`route53.ts:8-21`, `route53.ts:65`); the Discord custom domain's three static records are the documented exception (`discordDomain.ts:14-20`) |
 | TLS terminates in-task via Caddy | Caddy sidecar per HTTPS game (`ecs.ts:301-321`); no ALB or target group anywhere. The Discord ACM certificate (`discordDomain.ts:117-150`) sits outside the invariant's literal wording; see Deferred |
-| Lambda env vars use `AWS_REGION_` | Every function's env map (`lambdas.ts:443,474,568,594,663,765`) |
+| Lambda env vars use `AWS_REGION_` | Every function's env map (`lambdas.ts:451,483,577,603,672,774`) |
 | `Project=hyveon` tag on everything | Provider `defaultTags`, fixed and independent of `projectName` (`program.ts:40`, `program.ts:170-182`) |
 | Secrets never reach the stack | Placeholder secret versions with `ignoreChanges: ['secretString']` (`secrets.ts:8-21`, `secrets.ts:89-91`) |
 
@@ -55,10 +55,10 @@ CLAUDE.md invariants that live here:
 | 9 | `defineDiscordTableItems` | Discord table | `program.ts:258-266` |
 | 10 | `defineLambdas` | roles, subnets, SGs, cluster, EFS, tables, secret ARN, zone id, `lambdaBundlesDir` | `program.ts:272-294` |
 | 11 | `defineDiscordDomain` | interactions Function URL, zone id, both providers | `program.ts:300-307` |
-| 12 | `defineIamPolicies` | roles plus function ARNs from step 10 | `program.ts:314-326` |
-| 13 | `defineEfsSeederInvocations` | seeder functions, seeder policies | `program.ts:332-338` |
+| 12 | `defineIamPolicies` | roles plus function ARNs from step 10 | `program.ts:315-327` |
+| 13 | `defineEfsSeederInvocations` | seeder functions, seeder policies | `program.ts:333-339` |
 
-Two orderings are load-bearing. IAM is split into roles and policies because the followup Lambda needs its role ARN before it exists, while the interactions policy needs the followup function's ARN after it exists (`iam.ts:8-22`). The consequence is that policies attach strictly after functions, so the efs-seeder invocation carries an explicit `dependsOn` on its policy (`escapes.ts:17-21`, `escapes.ts:102`); without it the seeder could run before it may mount EFS. Within `defineLambdas`, the followup and health-check functions are declared before the functions whose env names them (`lambdas.ts:431-485`, `lambdas.ts:545-600`).
+Two orderings are load-bearing. IAM is split into roles and policies because the followup Lambda needs its role ARN before it exists, while the interactions policy needs the followup function's ARN after it exists (`iam.ts:8-22`). The consequence is that policies attach strictly after functions, so the efs-seeder invocation carries an explicit `dependsOn` on its policy (`escapes.ts:17-21`, `escapes.ts:102`); without it the seeder could run before it may mount EFS. Within `defineLambdas`, the followup and health-check functions are declared before the functions whose env names them (`lambdas.ts:439-494`, `lambdas.ts:554-609`).
 
 `lambdaBundlesDir` is a machine-local input kept out of `DeploymentConfig` because the config is portable across machines and a filesystem path is not (`program.ts:42-63`). It has no default anywhere in the package because a repo-relative default would resolve inside a checkout but not inside the electron-vite bundle (`lambdas.ts:16-30`). `PulumiService` resolves it.
 
@@ -67,11 +67,11 @@ Two orderings are load-bearing. IAM is split into roles and policies because the
 | Area | Always declared | Per game | Conditional | Source |
 |---|---|---|---|---|
 | Network | VPC, IGW, two public subnets (`/24` carved from `vpcCidr`, `mapPublicIpOnLaunch`), one route table to `0.0.0.0/0`, two associations; no NAT | none | Secrets Manager interface VPC endpoint in the first public subnet (subnet 0), private DNS enabled, when any game declares `healthCheck.auth` | `network.ts:46`, `network.ts:96-163`, `secretsEndpoint.ts` |
-| Security groups | game-servers SG (open egress), file-manager SG (no ingress), EFS SG (NFS 2049 from game-servers and file-manager) | ingress per deduplicated `(port, protocol)` across all games, not per game | internal-visibility ports scoped to the VPC CIDR; 443/80 when any game is HTTPS; efs-seeder SG when any game has `file_seeds`; health-check SG when any game has `healthCheck`; Secrets Manager endpoint SG when any game declares `healthCheck.auth` | `securityGroups.ts:244-457` |
+| Security groups | game-servers SG (open egress, no ingress), file-manager SG (no ingress), EFS SG (NFS 2049 from game-servers and file-manager) | one game SG holding that game's whole ingress: its ports, 443/80 if it is HTTPS, and its health-check port from the health-check SG | internal-visibility ports scoped to the VPC CIDR; efs-seeder SG when any game has `file_seeds`; health-check SG when any game has `healthCheck`; Secrets Manager endpoint SG when any game declares `healthCheck.auth` | `securityGroups.ts:239-427` |
 | IAM | task-execution role with `AmazonECSTaskExecutionRolePolicy`; watchdog, followup, interactions, dns-updater roles and inline policies; FileBrowser scheduler role | efs-seeder role and policy per game with `file_seeds` | single shared health-check role and policy | `iam.ts:322-398`, `iam.ts:423-641` |
 | EFS | one encrypted file system `${projectName}-saves`, one mount target per public subnet | one access point per `(game, volume)` at `/{game}/{volume}`, uid/gid 1000 | one `{game}-caddy-data` access point per HTTPS game | `efs.ts:89-164` |
 | ECS | cluster with Container Insights enabled | `/ecs/{game}-server` log group, FileBrowser log group, `{game}-server` Fargate task definition | Caddy sidecar, ipv4 boot wrapper, hostname-shim init container | `ecs.ts:163-351` |
-| Lambda | interactions (+ Function URL), followup, watchdog (+ rate rule), dns-updater (+ ECS task-state rule) | efs-seeder function per game with `file_seeds` | health-check function | `lambdas.ts:378-777` |
+| Lambda | interactions (+ Function URL), followup, watchdog (+ rate rule), dns-updater (+ ECS task-state rule) | efs-seeder function per game with `file_seeds` | health-check function | `lambdas.ts:385-786` |
 | DynamoDB | `${projectName}-discord` (TTL on `expiresAt`, PITR off), audit table (PITR on) | none | `BASE#discord` and `CONFIG#discord` seed rows | `dynamodb.ts:111-142`, `escapes.ts:115-175` |
 | Secrets Manager | bot token, public key, FileBrowser credential; each with a placeholder version, `recoveryWindowInDays: 0` | none | none | `secrets.ts:107-161` |
 | Route 53 | hosted-zone lookup only | none | none | `route53.ts:62-69` |
@@ -90,26 +90,45 @@ All containers log to the game's one log group with distinct stream prefixes (`e
 
 ### Shared keys
 
-The access-point key is the join between EFS, ECS, Lambda and outputs, derived once by `accessPointKey` in `efs.ts` as `{game}/{volume}` (`/` cannot appear in a game or volume name, so keys never collide across games). The Caddy access point's logical name `${game}-caddy-data` (`efs.ts`) no longer shares the access-point key namespace, but the Caddy task volume name (`ecs.ts`) is `${game}-caddy-data`, the same shape as a game volume `caddy-data`'s task volume name; the validator reserves the `hostname-shim` volume name (`app/packages/shared/src/gameServerValidator.ts:71-72`) but not `caddy-data`. A first-volume-only convention is also built in: the efs-seeder mounts `volumes[0]` (`lambdas.ts:738-764`), its invocation passes `volumes[0].container_path` (`escapes.ts:249`), and the `efsAccessPoints` output keys each game to its first volume (`program.ts:475-495`). `embed-file-browser` (unmerged) targets the multi-volume case.
+The access-point key is the join between EFS, ECS, Lambda and outputs, derived once by `accessPointKey` in `efs.ts` as `{game}/{volume}` (`/` cannot appear in a game or volume name, so keys never collide across games). The Caddy access point's logical name `${game}-caddy-data` (`efs.ts`) no longer shares the access-point key namespace, but the Caddy task volume name (`ecs.ts`) is `${game}-caddy-data`, the same shape as a game volume `caddy-data`'s task volume name; the validator reserves the `hostname-shim` volume name (`app/packages/shared/src/gameServerValidator.ts:71-72`) but not `caddy-data`. A first-volume-only convention is also built in: the efs-seeder mounts `volumes[0]` (`lambdas.ts:747-773`), its invocation passes `volumes[0].container_path` (`escapes.ts:249`), and the `efsAccessPoints` output keys each game to its first volume (`program.ts:478-503`). `embed-file-browser` (unmerged) targets the multi-volume case.
+
+### Per-game security groups
+
+A game task carries two security groups, and AWS allows the union of their rules:
+
+| Group | Holds | Why it is separate |
+|---|---|---|
+| Game-servers SG, one for the stack (`securityGroupId` output) | Open egress and an explicit empty ingress list | Identifies "any game task" to the groups that need it: the EFS SG admits NFS from it and the health-check SG's egress rules target it, so neither grows with the number of games |
+| Game SG, one per game (`gameSecurityGroupIds` output) | All ingress for that game, in-line, and no egress | Its rules reach only that game's task, so no game's ports can open another's |
+
+Nothing references a game SG as a rule source or target, so removing a game deletes its group without first untangling another group's rules.
+
+Three naming constraints apply:
+
+- The game SG's logical name is `${projectName}-game-${game}-sg`. Without the `game-` segment, games named `efs`, `filemgr`, `efs-seeder`, `health-check` or `secrets-endpoint` would collide with the stack's own groups.
+- The game-servers SG keeps its logical name, `namePrefix` and description text, although the description still says it allows game ports. AWS cannot change a group's name or description, so an edit replaces the group, and AWS refuses to delete the old one while a running task uses it.
+- A game SG's description is fixed text plus the game name, never anything editable such as ports, for the same reason.
+
+ECS sets a task's groups when it launches, so a group change reaches a running game only at its next start. Two applies would therefore hurt a running game, and the apply gate refuses both (`docs/intent/iac/run/run-design.md`, "Running games at apply"): the first apply that gives a stack per-game groups, which empties the game-servers SG that running tasks rely on for ingress, and an apply that removes a running game, whose SG cannot be deleted.
 
 ### Security-group rule style
 
-Groups declare their rules either fully in-line or fully as standalone `SecurityGroupRule`s, never both, because mixing the two on one group makes the provider fight itself (`securityGroups.ts:19-38`). The game-servers and EFS groups are in-line; the efs-seeder and health-check groups carry no in-line egress and get standalone rules scoped to the EFS SG (NFS) and the game-servers SG (per health-check port) respectively (`securityGroups.ts:405-446`). Health-check ingress on the game-servers SG is sourced from the health-check SG, not the internet (`securityGroups.ts:304-313`). While any game declares `healthCheck.auth`, the health-check SG carries one more standalone rule, TCP 443 egress to the Secrets Manager endpoint SG, and the endpoint SG's only rule is standalone TCP 443 ingress from `vpcCidr`, so any VPC client that private DNS routes to the endpoint can reach it; the endpoint SG has no egress, since an interface endpoint initiates no connections. While no game declares `healthCheck.auth`, neither the endpoint SG nor the 443 rule exists, and the health-check policy carries no `secretsmanager:` statement rather than one with an empty resource list. The endpoint occupies index 0 of the declared public-subnet list, and its private DNS relies on the VPC's DNS support and hostnames settings (`IAC-PROGRAM-NET-001`).
+Groups declare their rules either fully in-line or fully as standalone `SecurityGroupRule`s, never both, because mixing the two on one group makes the provider fight itself (`securityGroups.ts:17-36`). The per-game and EFS groups are in-line; the efs-seeder and health-check groups carry no in-line egress and get standalone rules scoped to the EFS SG (NFS) and the game-servers SG (per health-check port) respectively (`securityGroups.ts:374-415`). Health-check ingress on a game's SG is sourced from the health-check SG, not the internet, and covers only that game's declared port (`securityGroups.ts:204-213`). While any game declares `healthCheck.auth`, the health-check SG carries one more standalone rule, TCP 443 egress to the Secrets Manager endpoint SG, and the endpoint SG's only rule is standalone TCP 443 ingress from `vpcCidr`, so any VPC client that private DNS routes to the endpoint can reach it; the endpoint SG has no egress, since an interface endpoint initiates no connections. While no game declares `healthCheck.auth`, neither the endpoint SG nor the 443 rule exists, and the health-check policy carries no `secretsmanager:` statement rather than one with an empty resource list. The endpoint occupies index 0 of the declared public-subnet list, and its private DNS relies on the VPC's DNS support and hostnames settings (`IAC-PROGRAM-NET-001`).
 
 ## Lambda Wiring and Environment Contract
 
-Every function uses `runtime: nodejs24.x` and handler `handler.handler` from one constant each (`lambdas.ts:58-62`), with code as a single-entry archive holding `handler.cjs` (`lambdas.ts:243-245`). The `nodejs24.x` choice and the single constant are recorded in Decisions & Alternatives (Lambda runtime). Map-valued env vars are JSON, and every game-iterating builder sorts keys so the baked value is deterministic (`lambdas.ts:255-352`).
+Every function uses `runtime: nodejs24.x` and handler `handler.handler` from one constant each (`lambdas.ts:58-62`), with code as a single-entry archive holding `handler.cjs` (`lambdas.ts:245-247`). The `nodejs24.x` choice and the single constant are recorded in Decisions & Alternatives (Lambda runtime). Map-valued env vars are JSON, and every game-iterating builder sorts keys so the baked value is deterministic (`lambdas.ts:257-359`).
 
 | Function | Trigger | Network | Env keys | Source |
 |---|---|---|---|---|
-| followup | invoked by interactions (`iam.ts:511`) | none | `AWS_REGION_`, `TABLE_NAME`, `ECS_CLUSTER`, `SUBNET_IDS`, `SECURITY_GROUP_ID`, `DOMAIN_NAME`, `GAME_NAMES`, `CONNECT_MESSAGES`, `GAME_PORTS` | `lambdas.ts:431-457` |
-| interactions | Function URL, `authorizationType: NONE`, CORS `https://discord.com` POST; both `InvokeFunctionUrl` and `InvokeFunction` public grants | none | `AWS_REGION_`, `TABLE_NAME`, `DISCORD_PUBLIC_KEY_SECRET_ARN`, `FOLLOWUP_LAMBDA_NAME`, `GAME_NAMES`, `HOSTED_ZONE_NAME` | `lambdas.ts:462-532` |
-| health-check | invoked by watchdog via an identity-policy grant, no resource permission | public subnets, health-check SG; reaches Secrets Manager only through the conditional interface endpoint | `AWS_REGION_` and `VPC_CIDR` only | `lambdas.ts:545-572`, `iam.ts:455-457` |
-| watchdog | EventBridge `rate(N minutes)` from `watchdogIntervalMinutes` | none | `ECS_CLUSTER`, `GAME_NAMES`, `IDLE_CHECKS`, `MIN_BYTES_PER_SECOND`, `CHECK_WINDOW_MINUTES`, `AWS_REGION_`, `HEALTH_CHECKS`, `HEALTH_CHECK_FUNCTION_NAME` | `lambdas.ts:576-641` |
-| dns-updater | EventBridge `ECS Task State Change` on this cluster, `lastStatus` `RUNNING` or `STOPPED` | none | `HOSTED_ZONE_ID`, `DOMAIN_NAME`, `GAME_NAMES`, `DNS_TTL`, `AWS_REGION_`, `TABLE_NAME`, `CONNECT_MESSAGES`, `GAME_PORTS` | `lambdas.ts:643-715` |
-| efs-seeder (per game) | `aws.lambda.Invocation` during apply, re-run when `seedsHash` of `file_seeds` changes (a `container_path` change alone does not re-seed) | public subnets, efs-seeder SG, access point at `/mnt/efs` | `AWS_REGION_` | `lambdas.ts:729-775`, `escapes.ts:229-262` |
+| followup | invoked by interactions (`iam.ts:511`) | none | `AWS_REGION_`, `TABLE_NAME`, `ECS_CLUSTER`, `SUBNET_IDS`, `SECURITY_GROUP_ID`, `GAME_SECURITY_GROUP_IDS`, `DOMAIN_NAME`, `GAME_NAMES`, `CONNECT_MESSAGES`, `GAME_PORTS` | `lambdas.ts:439-466` |
+| interactions | Function URL, `authorizationType: NONE`, CORS `https://discord.com` POST; both `InvokeFunctionUrl` and `InvokeFunction` public grants | none | `AWS_REGION_`, `TABLE_NAME`, `DISCORD_PUBLIC_KEY_SECRET_ARN`, `FOLLOWUP_LAMBDA_NAME`, `GAME_NAMES`, `HOSTED_ZONE_NAME` | `lambdas.ts:471-541` |
+| health-check | invoked by watchdog via an identity-policy grant, no resource permission | public subnets, health-check SG; reaches Secrets Manager only through the conditional interface endpoint | `AWS_REGION_` and `VPC_CIDR` only | `lambdas.ts:554-581`, `iam.ts:455-457` |
+| watchdog | EventBridge `rate(N minutes)` from `watchdogIntervalMinutes` | none | `ECS_CLUSTER`, `GAME_NAMES`, `IDLE_CHECKS`, `MIN_BYTES_PER_SECOND`, `CHECK_WINDOW_MINUTES`, `AWS_REGION_`, `HEALTH_CHECKS`, `HEALTH_CHECK_FUNCTION_NAME` | `lambdas.ts:585-650` |
+| dns-updater | EventBridge `ECS Task State Change` on this cluster, `lastStatus` `RUNNING` or `STOPPED` | none | `HOSTED_ZONE_ID`, `DOMAIN_NAME`, `GAME_NAMES`, `DNS_TTL`, `AWS_REGION_`, `TABLE_NAME`, `CONNECT_MESSAGES`, `GAME_PORTS` | `lambdas.ts:652-724` |
+| efs-seeder (per game) | `aws.lambda.Invocation` during apply, re-run when `seedsHash` of `file_seeds` changes (a `container_path` change alone does not re-seed) | public subnets, efs-seeder SG, access point at `/mnt/efs` | `AWS_REGION_` | `lambdas.ts:738-784`, `escapes.ts:229-262` |
 
-`GAME_PORTS` maps each game to its first public non-ICMP container port, or the `HTTPS_CONNECT_PORT` marker for HTTPS games, and omits games with no connectable port (`lambdas.ts:314-329`). `HEALTH_CHECKS` carries each game's full `healthCheck` declaration (`lambdas.ts:343-352`). `defineLambdas` validates up front that the conditional SG ids are present whenever their roles exist, before any resource is constructed, so a misuse never leaves half-registered mock resources (`lambdas.ts:415-427`).
+`GAME_PORTS` maps each game to its first public non-ICMP container port, or the `HTTPS_CONNECT_PORT` marker for HTTPS games, and omits games with no connectable port (`lambdas.ts:321-336`). `HEALTH_CHECKS` carries each game's full `healthCheck` declaration (`lambdas.ts:350-359`). `defineLambdas` validates up front that the conditional SG ids are present whenever their roles exist, before any resource is constructed, so a misuse never leaves half-registered mock resources (`lambdas.ts:423-435`).
 
 The health-check function's network contract is set by `game-runtime/health-check` (`health-check-design.md`, Decisions: "VPC placement and AWS API reachability"); this leaf provisions it. The function sits in the public subnets, where a Lambda ENI gets no public IP and there is no NAT gateway, so its only paths are to game tasks on the declared health-check ports and, while any game declares `healthCheck.auth`, to the Secrets Manager interface endpoint on TCP 443. It makes no ECS call, because the watchdog passes the task's private IP in the invoke payload, so its policy carries no `ecs:*` action and its env carries no cluster name. The endpoint and its SG are gated on the same derived set of declared `auth.secretArn` values that adds the `secretsmanager:GetSecretValue` statement to the health-check policy (`iam.ts:602-610`), so the endpoint exists exactly when the policy can use it. The function does not `dependsOn` the endpoint: a check that runs before the endpoint is ready fails its secret fetch and is fail-active.
 
@@ -117,19 +136,20 @@ Log groups go through `lambdaLogGroup` with 7-day retention (`logGroups.ts:12`, 
 
 ## Stack Outputs and Create-Only State
 
-`buildStackOutputs` returns `StackOutputValues`, the same field set as `StackOutputs`, with resource-derived fields left as `pulumi.Output` so the Automation API resolves them and keeps dependency edges (`program.ts:359-389`). `extends Record<keyof StackOutputs, unknown>` fails the build if a `StackOutputs` field has no entry here, in one direction only (`program.ts:382-390`).
+`buildStackOutputs` returns `StackOutputValues`, the same field set as `StackOutputs`, with resource-derived fields left as `pulumi.Output` so the Automation API resolves them and keeps dependency edges (`program.ts:360-390`). `extends Record<keyof StackOutputs, unknown>` fails the build if a `StackOutputs` field has no entry here, in one direction only (`program.ts:383-391`).
 
 | Output | Derived from | Note |
 |---|---|---|
-| `awsRegion`, `gameNames`, `appliedGameServers` | config echo | `gameNames` sorted (`program.ts:513`); `appliedGameServers` is not `pulumi.secret`, so consumers redact (`program.ts:11-15`) |
-| `domainName` | `config.hostedZoneName` | untrimmed, unlike the zone lookup (`program.ts:163`, `program.ts:512`) |
-| `ecsClusterName`, `ecsClusterArn`, `subnetIds`, `securityGroupId`, `fileManagerSecurityGroupId`, `efsFileSystemId` | resources | `program.ts:504-509` |
-| `efsAccessPoints` | first volume's access point per game | throws if a game has no volumes or an access point is missing (`program.ts:478-494`); value is `volumes[0]`'s id (`:493`) |
-| `efsVolumeAccessPoints` | game name to volume name to access point id, every volume of every game | same loop and same throws (`program.ts:477-494,511`); consumed by the helper task's mount layout |
-| `discordTableName`, `auditTableName` | resolved table names | `program.ts:514-515` |
-| `runsTableName` | `resolveRunsTableName(projectName, runsTableName)` | not a resource (`program.ts:516`) |
-| secret ARNs, `fileBrowserSchedulerRoleArn` | resources | `program.ts:517-520` |
-| `interactionsInvokeUrl`, `discordInteractionsUrl` | `https://discord.{zone}/` from the alias record name | identical by design, never the raw Function URL (`program.ts:441-455`, `program.ts:500`) |
+| `awsRegion`, `gameNames`, `appliedGameServers` | config echo | `gameNames` sorted (`program.ts:521`); `appliedGameServers` is not `pulumi.secret`, so consumers redact (`program.ts:11-15`) |
+| `domainName` | `config.hostedZoneName` | untrimmed, unlike the zone lookup (`program.ts:163`, `program.ts:520`) |
+| `ecsClusterName`, `ecsClusterArn`, `subnetIds`, `securityGroupId`, `fileManagerSecurityGroupId`, `efsFileSystemId` | resources | `program.ts:512-517` |
+| `gameSecurityGroupIds` | game name to that game's SG id | every game in the applied config; absent from a stack last applied before the output existed, which readers must tell apart from an empty map |
+| `efsAccessPoints` | first volume's access point per game | throws if a game has no volumes or an access point is missing (`program.ts:481-502`); value is `volumes[0]`'s id (`:501`) |
+| `efsVolumeAccessPoints` | game name to volume name to access point id, every volume of every game | same loop and same throws (`program.ts:480-502,519`); consumed by the helper task's mount layout |
+| `discordTableName`, `auditTableName` | resolved table names | `program.ts:522-523` |
+| `runsTableName` | `resolveRunsTableName(projectName, runsTableName)` | not a resource (`program.ts:524`) |
+| secret ARNs, `fileBrowserSchedulerRoleArn` | resources | `program.ts:525-528` |
+| `interactionsInvokeUrl`, `discordInteractionsUrl` | `https://discord.{zone}/` from the alias record name | identical by design, never the raw Function URL (`program.ts:444-458`, `program.ts:508`) |
 
 Three resource kinds are written once and then excluded from reconciliation so the app's own SDK writes survive a re-deploy: the three secret versions (`ignoreChanges: ['secretString']`, `secrets.ts:89-91`), and the `CONFIG#discord` seed row (`ignoreChanges: ['item']`, `escapes.ts:92-94`, `escapes.ts:170`). The `BASE#discord` row is the opposite: recomputed from `baseAllowedGuilds`, `baseAdminUserIds` and `baseAdminRoleIds` on every apply as an immutable floor (`escapes.ts:10-15`). It is declared only when any of the three lists is non-empty, and `CONFIG#discord` only when `discordApplicationId` is non-empty (`escapes.ts:119-150`). Slash-command registration has no Pulumi analogue because it would need the bot token as an input (`escapes.ts:23-27`).
 
@@ -148,7 +168,8 @@ Three resource kinds are written once and then excluded from reconciliation so t
 | Runs table | Created by bootstrap over the SDK, name computed from config | Pulumi-managed table | The apply gate needs the table before the first apply has ever succeeded (`dynamodb.ts:6-19`) |
 | Lambda bundle location | Required `lambdaBundlesDir` option, no default | `import.meta.url`-relative default | A relative default breaks only inside the packaged app, which unit tests do not exercise (`lambdas.ts:16-30`) |
 | Network | Two fixed public subnets, public IPs, no NAT | Private subnets with NAT; configurable subnet count | `[inferred]` NAT carries a fixed hourly cost that contradicts scale-to-zero; the count is fixed because raising it replaces subnets and mount targets (`network.ts:38-46`). The only VPC endpoint is the conditional Secrets Manager endpoint for health-check credentials, whose rationale is owned by `health-check-design.md` (Decisions: "VPC placement and AWS API reachability") |
-| Health checks and seeding footprint | Conditional resources gated on the IAM role existing; the health-check Secrets Manager endpoint gated on the declared `auth.secretArn` set the health-check policy is built from | Always-on functions; an endpoint declared with every health-check function | Zero footprint when unused, and branching on the role keeps function and policy from drifting from the role (`iam.ts:51-58`, `lambdas.ts:545-554`); the endpoint bills hourly, so it exists only while a declared credential needs it |
+| Health checks and seeding footprint | Conditional resources gated on the IAM role existing; the health-check Secrets Manager endpoint gated on the declared `auth.secretArn` set the health-check policy is built from | Always-on functions; an endpoint declared with every health-check function | Zero footprint when unused, and branching on the role keeps function and policy from drifting from the role (`iam.ts:51-58`, `lambdas.ts:554-563`); the endpoint bills hourly, so it exists only while a declared credential needs it |
+| Game ingress isolation | Each task carries the shared game-servers SG (egress and identity) plus its own game SG (ingress) | One SG for all games; only a per-game SG with no shared one; standalone rules on one SG | One group unions every game's ports, so one game's public port is public for all. Per-game groups alone would need every game listed in the EFS SG's ingress and the health-check SG's egress, which meets the default quota of 60 rules per group per direction as games are added, and would delete the existing shared group, which AWS refuses while a task uses it. Rule style does not change the union. Security groups are free, and a task may carry five |
 | Endpoint definer | `defineSecretsEndpoint` in `secretsEndpoint.ts`, called by `defineAll` after `defineSecurityGroups`, owning the endpoint, its security group, the standalone ingress rule and the health-check group's 443 egress rule | Inside `defineNetwork`; inside `defineSecurityGroups` | It needs the subnet ids (`defineNetwork`) and the health-check security group id (`defineSecurityGroups`), so it cannot run inside the first and would bloat the second. The endpoint security group follows the all-standalone convention of the efs-seeder and health-check groups: no inline `ingress` or `egress`, one standalone ingress rule, no egress rule |
 | Per-game seeder execution | Synchronous `aws.lambda.Invocation` keyed on a hash of `file_seeds` | Seeding from the app after apply | `[inferred]` keeps seeding inside the apply so a deploy leaves volumes populated; rerun semantics documented at `escapes.ts:17-21` |
 | Secret-preservation test | The unit suite asserts `ignoreChanges: ['secretString']` is passed (`secrets.test.ts`); no write-redeploy-assert test | A test that writes real values, re-deploys and asserts survival | Rejected, not deferred: the secret value never enters Pulumi state and `ignoreChanges` semantics are Pulumi's own, so a live write-redeploy test would exercise the Pulumi provider rather than this program. `IAC-PROGRAM-SECRET-003` and `IAC-PROGRAM-SECRET-004` cover what this program contributes (the `ignoreChanges` option and keeping values out of state) |
@@ -176,10 +197,10 @@ Three resource kinds are written once and then excluded from reconciliation so t
 
 ### Deferred
 
-1. Is first-volume-only seeding a hard limit or a gap? The stack outputs now carry every volume (`efsVolumeAccessPoints`, `program.ts:477-494,511`), but the seeder mount (`lambdas.ts:738-764`) and its invocation input (`escapes.ts:249`) still use `volumes[0]`, and `efsAccessPoints` keeps the first-volume shape (`program.ts:493`). Can `efsAccessPoints` be retired once no consumer reads it?
-2. Should the runtime requirement's enumeration of functions list efs-seeder as conditional rather than always-provisioned (`lambdas.ts:729`, `iam.ts:222-226`) and locate the esbuild `target` in `buildLambda.mjs:20`?
+1. Is first-volume-only seeding a hard limit or a gap? The stack outputs now carry every volume (`efsVolumeAccessPoints`, `program.ts:480-502,519`), but the seeder mount (`lambdas.ts:747-773`) and its invocation input (`escapes.ts:249`) still use `volumes[0]`, and `efsAccessPoints` keeps the first-volume shape (`program.ts:501`). Can `efsAccessPoints` be retired once no consumer reads it?
+2. Should the runtime requirement's enumeration of functions list efs-seeder as conditional rather than always-provisioned (`lambdas.ts:738`, `iam.ts:222-226`) and locate the esbuild `target` in `buildLambda.mjs:20`?
 3. Does the "no ACM certificate" invariant need an explicit Discord-domain carve-out in CLAUDE.md and the TLS requirements (IAC-PROGRAM-TLS-008, IAC-PROGRAM-TLS-009)? (`discordDomain.ts:117-150`)
-4. Should `HOSTED_ZONE_NAME` be dropped from interactions (`lambdas.ts:479`), and CloudFront's allowed methods narrowed to match the POST-only Function URL CORS? (`discordDomain.ts:178`, `lambdas.ts:496`)
+4. Should `HOSTED_ZONE_NAME` be dropped from interactions (`lambdas.ts:488`), and CloudFront's allowed methods narrowed to match the POST-only Function URL CORS? (`discordDomain.ts:178`, `lambdas.ts:505`)
 5. Should `caddy-data` become a reserved volume name for HTTPS games? A volume named `caddy-data` on an HTTPS game would share its task volume name with the Caddy sidecar's `${game}-caddy-data` volume `[inferred]`.
 6. Stale doc comments: "five Lambda functions" and "five inline IAM policies" (`program.ts:106,109`), "one EFS-seeder function per configured game" (`lambdas.ts:3-5`), "the two Discord secrets" (`secrets.ts:95`), and pointers to an "HCL→Pulumi address table" that does not exist (`lambdas.ts:64`, `escapes.ts:35`, `iam.ts:29`). Sweep them along with the remaining HCL/legacy-tool references in `infra/src`.
 7. Sweep disagreement: code comments here say five Lambdas while CLAUDE.md and the packages say six. Primary owner is `operator-app/infra-logs`; this leaf only needs its own comments fixed.

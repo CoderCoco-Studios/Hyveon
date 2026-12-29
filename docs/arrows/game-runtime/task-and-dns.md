@@ -101,7 +101,7 @@ Start and stop a game's container on demand, publish its address in DNS while it
 
 | Category | Spec IDs | Implemented | Deferred | Gaps |
 |---|---|---|---|---|
-| Start and Stop | `RT-TASK-LAUNCH-001` to `RT-TASK-LAUNCH-017` | 17 | 0 | 0 |
+| Start and Stop | `RT-TASK-LAUNCH-001` to `RT-TASK-LAUNCH-019` | 19 | 0 | 0 |
 | Status | `RT-TASK-STATUS-001` to `RT-TASK-STATUS-008` | 8 | 0 | 0 |
 | DNS Lifecycle | `RT-TASK-DNS-001` to `RT-TASK-DNS-019` | 19 | 0 | 0 |
 | Discord Follow-up on Task State | `RT-TASK-NOTIFY-001` to `RT-TASK-NOTIFY-006` | 6 | 0 | 0 |

@@ -175,6 +175,8 @@ export interface DefineLambdasArgs {
   healthCheckSecurityGroupId: pulumi.Input<string> | undefined;
   /** The `game_servers` security group's id (`securityGroups.ts`'s `SecurityGroupResources.gameServers.id`) — the followup function's `SECURITY_GROUP_ID` environment variable. */
   gameServersSecurityGroupId: pulumi.Input<string>;
+  /** Game name → that game's own security group id — the followup function's `GAME_SECURITY_GROUP_IDS` environment variable. */
+  gameSecurityGroupIds: Record<string, pulumi.Input<string>>;
   /** The ECS cluster's name (`ecs.ts`'s `EcsResources.cluster.name`) — the followup and watchdog functions' `ECS_CLUSTER` environment variable. */
   ecsClusterName: pulumi.Input<string>;
   /** The ECS cluster's ARN (`ecs.ts`'s `EcsResources.cluster.arn`) — interpolated into {@link LambdaResources.ecsTaskChangeRule}'s event pattern. */
@@ -256,6 +258,11 @@ function lambdaCode(bundleFilePath: string): pulumi.asset.AssetArchive {
  */
 function gameNamesCsv(gameServers: Record<string, GameServerConfig>): string {
   return Object.keys(gameServers).sort().join(',');
+}
+
+/** Serializes a game-keyed map with its keys sorted, so reordering games in the configuration changes no Lambda environment. */
+function sortedJson(byGame: Record<string, string>): string {
+  return JSON.stringify(Object.fromEntries(Object.entries(byGame).sort(([a], [b]) => (a < b ? -1 : 1))));
 }
 
 // @spec IAC-PROGRAM-ENV-002
@@ -394,6 +401,7 @@ export function defineLambdas(args: DefineLambdasArgs): LambdaResources {
     efsSeederSecurityGroupId,
     healthCheckSecurityGroupId,
     gameServersSecurityGroupId,
+    gameSecurityGroupIds,
     ecsClusterName,
     ecsClusterArn,
     efs,
@@ -450,6 +458,7 @@ export function defineLambdas(args: DefineLambdasArgs): LambdaResources {
           ECS_CLUSTER: ecsClusterName,
           SUBNET_IDS: pulumi.all(publicSubnetIds).apply((ids) => ids.join(',')),
           SECURITY_GROUP_ID: gameServersSecurityGroupId,
+          GAME_SECURITY_GROUP_IDS: pulumi.all(gameSecurityGroupIds).apply(sortedJson),
           DOMAIN_NAME: strippedHostedZoneName,
           GAME_NAMES: gameNamesCsv(gameServers),
           CONNECT_MESSAGES: JSON.stringify(connectMessagesByGame(gameServers)),
