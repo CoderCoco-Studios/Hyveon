@@ -16,7 +16,7 @@ Shared model, validator and write path are implemented and tested; every active 
 - `docs/intent/game-server/game-server-design.md`
 
 ### EARS
-- `docs/intent/game-server/game-server-specs.md` (136 specs)
+- `docs/intent/game-server/game-server-specs.md` (137 specs)
 
 ### Tests
 - `app/packages/desktop-main/src/controllers/games.controller.test.ts`
@@ -98,10 +98,10 @@ Shared model, validator and write path are implemented and tested; every active 
 5. `app/packages/desktop-main/src/controllers/games.controller.ts`: 13 IPC channels: `games.list` (`:53`, merges declared + deployed and computes drift locally), `status/getStatus/start/stop` (delegated to `EcsService`), `create/update/delete` (`:132-158`), `draft.get/save/updateStepIndex/clear` (`:168-199`).
 6. `app/packages/desktop-main/src/services/GamesWriteService.ts`: write orchestrator (`createGame` `:114`, `updateGame` `:201`, `deleteGame` `:267`): structural validation, app-owned health-check secret upsert, second validation, `DeploymentConfigService` write with optimistic lock, audit, refreshed list via `mergeGameLists`.
 7. `app/packages/desktop-main/src/services/GameWizardDraftService.ts` (`:25`): single `addGameWizardDraft` slot in electron-store with shape validation, legacy backfills and secret redaction on read.
-8. `app/packages/web/src/components/add-game-wizard/add-game-wizard.component.tsx` (`:95`): six-step dialog (`ADD_GAME_WIZARD_STEPS` in `app/packages/shared/src/addGameWizardSteps.ts:11`) with live shared validation; submits via `games.create`.
+8. `app/packages/web/src/components/add-game-wizard/add-game-wizard.component.tsx` (`:86`): six-step dialog (`ADD_GAME_WIZARD_STEPS` in `app/packages/shared/src/addGameWizardSteps.ts:11`) with live shared validation; submits via `games.create`.
 9. `app/packages/web/src/components/add-game-wizard/wizard-form.utils.ts` + `use-wizard-draft-autosave.hook.ts` (`:67`): draft shape, per-step validation, payload conversion, debounced autosave/resume.
 10. `app/packages/web/src/components/edit-game-form/edit-game-form.component.tsx` (`:42`): reuses the wizard steps as a flat form; submits via `games.update`.
-11. `app/packages/web/src/pages/games.page.tsx` (`:71`) and `game-detail.page.tsx` (`:107`): declared/deployed table with drift chips (`game-status-badges.component.tsx:41`), draft-resume banner, read-only detail with a Files link to `/games/:name/files` (`game-detail.page.tsx:140-148`), type-to-confirm `remove-game-button.component.tsx`.
+11. `app/packages/web/src/pages/games.page.tsx` (`:66`) and `game-detail.page.tsx` (`:107`): declared/deployed table with drift chips (`game-status-badges.component.tsx:41`), draft-resume banner, read-only detail with a Files link to `/games/:name/files` (`game-detail.page.tsx:140-148`), type-to-confirm `remove-game-button.component.tsx`.
 
 ## Spec Coverage
 
@@ -120,9 +120,9 @@ Shared model, validator and write path are implemented and tested; every active 
 | Write Path | `GAME-WRITE-001` to `GAME-WRITE-014` | 14 | 0 | 0 |
 | IPC Surface and Games Pages | `GAME-IPC-001` to `GAME-IPC-010` | 10 | 0 | 0 |
 | Add-Game Wizard Flow | `GAME-WIZ-001` to `GAME-WIZ-006` | 6 | 0 | 0 |
-| Draft Persistence | `GAME-DRAFT-001` to `GAME-DRAFT-013` | 13 | 0 | 0 |
+| Draft Persistence | `GAME-DRAFT-001` to `GAME-DRAFT-014` | 14 | 0 | 0 |
 
-**Summary:** 136 of 136 active specs implemented; 0 deferred; 0 gaps.
+**Summary:** 137 of 137 active specs implemented; 0 deferred; 0 gaps.
 
 ## Key Findings
 

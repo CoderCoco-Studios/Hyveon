@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
+import { Plus } from 'lucide-react';
 import { api, type GameListEntry, type StoredGameWizardDraft } from '../api.service.js';
 import { GameStatusBadges } from '../components/game-status-badges.component.js';
 import { PageHeader } from '../components/page-header.component.js';
@@ -23,7 +24,16 @@ function formatPorts(entry: GameListEntry): string {
   return parts.length === 0 ? '—' : parts.join(', ');
 }
 
-// @spec GAME-IPC-006, GAME-DRAFT-006, GAME-DRAFT-008, GAME-DRAFT-007, GAME-DRAFT-010
+/** Reads the saved add-game draft, treating an unreadable one as absent. */
+async function readDraft(): Promise<StoredGameWizardDraft | null> {
+  try {
+    return await api.getGameDraft();
+  } catch {
+    return null;
+  }
+}
+
+// @spec GAME-IPC-006, GAME-DRAFT-006, GAME-DRAFT-007, GAME-DRAFT-008, GAME-DRAFT-010, GAME-DRAFT-014
 /**
  * Games route (`/games`) — read-only table of every game the app knows
  * about, merging the declared deployment config with the deployed
@@ -38,44 +48,32 @@ function formatPorts(entry: GameListEntry): string {
  * Each row links to `/games/:name` for the deeper read-only detail view
  * ({@link GameDetailPage}).
  *
- * The self-contained {@link AddGameWizard} is mounted twice: as a
- * persistent header action next to the heading, and as an empty-state CTA
- * shown only while `games` is empty. Both mounts are independent — each owns
- * its own dialog open/close state — so either entry point opens its own copy
- * of the same wizard flow.
+ * Two "Add game" buttons (the header action, and an empty-state CTA shown
+ * only while `games` is empty) and the draft banner's Resume button all open
+ * the page's single {@link AddGameWizard}. There is one draft slot, so a
+ * second instance, or a blank form while a draft exists, would overwrite the
+ * saved one. "Add game" therefore reads the slot at click time and resumes
+ * whatever is there; Discard on the banner is how to start fresh.
+ *
+ * The banner reflects the draft on mount and again after every wizard close:
+ * the wizard flushes its pending save before calling `onClose`, so the
+ * re-read sees the latest edits.
  *
  * {@link PendingChangesBanner} is mounted above the games table and
  * self-manages its own visibility — it renders nothing until
  * the `drift.get` IPC channel reports at least one pending change.
- *
- * On mount, `api.getGameDraft()` checks for an autosaved, unfinished
- * `AddGameWizard` draft (see that component's own doc comment). If one
- * exists, a "Resume / Discard" banner renders above `PendingChangesBanner`:
- * Resume mounts a second `AddGameWizard` pre-populated via its
- * `initialDraft`/`initialStepIndex` props (self-opening) with `hideTrigger`
- * set so this resumed instance never renders its own "Add game" trigger
- * button — it has no business offering a way to *re*-open itself once the
- * operator closes it, and would otherwise sit there as a stray duplicate of
- * the page's real trigger; Discard calls `api.clearGameDraft()` and hides
- * the banner without opening the wizard. While a resumed draft is open
- * (`resuming`), the page's own "Add game" trigger(s) are hidden too, so only
- * one `AddGameWizard` instance can ever be mid-edit at a time — two open
- * instances would both autosave into the single `addGameWizardDraft` slot
- * and race each other. The resumed instance's `onClose` callback flips
- * `resuming` back to `false` once its dialog closes (Escape/overlay/Cancel,
- * or a successful submit) and re-fetches `draft` via `api.getGameDraft()` —
- * the wizard's own close handler already flushed any pending edits to disk
- * by then, so re-fetching (rather than trusting the `draft` state captured
- * back on page mount) is what makes the resume/discard banner reflect the
- * just-saved content instead of a stale pre-edit snapshot if the operator
- * resumes again.
  */
 export function GamesPage() {
   const [games, setGames] = useState<GameListEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<StoredGameWizardDraft | null>(null);
-  const [resuming, setResuming] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const headerButtonRef = useRef<HTMLButtonElement>(null);
+  /** The "Add game" button that opened the wizard; `null` after Resume, which unmounts with its banner. */
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  /** Bumped by every Add game, Resume, Discard and close, so a slow draft read can tell that a later action replaced it. */
+  const latestActionRef = useRef(0);
 
   // Mount-only effect — `loading` starts `true` and `error` starts `null`, so
   // the previous `setLoading(true)` / `setError(null)` preamble was a no-op.
@@ -97,19 +95,11 @@ export function GamesPage() {
     };
   }, []);
 
-  // Mount-only effect — checks for a saved add-game wizard draft (autosaved
-  // by a previous `AddGameWizard` session) so the
-  // resume/discard banner below can offer to pick it back up.
   useEffect(() => {
     let cancelled = false;
-    api
-      .getGameDraft()
-      .then((saved) => {
-        if (!cancelled) setDraft(saved);
-      })
-      .catch(() => {
-        if (!cancelled) setDraft(null);
-      });
+    void readDraft().then((saved) => {
+      if (!cancelled) setDraft(saved);
+    });
     return () => {
       cancelled = true;
     };
@@ -117,6 +107,7 @@ export function GamesPage() {
 
   /** Discards the saved draft and hides the banner, without opening the wizard. */
   async function handleDiscardDraft() {
+    latestActionRef.current += 1;
     try {
       await api.clearGameDraft();
       setDraft(null);
@@ -126,21 +117,52 @@ export function GamesPage() {
   }
 
   /**
-   * Called when the resumed wizard's dialog closes. Re-fetches the saved
-   * draft rather than trusting the `draft` state from page mount — the
-   * wizard's own close handler already flushed any pending edits to disk by
-   * this point, so a stale in-memory snapshot would otherwise mislead the
-   * resume/discard banner and silently discard those edits if the operator
-   * resumes again.
+   * Re-reads the saved draft into state.
+   *
+   * @returns `false`, leaving state alone, when a later action replaced this one during the read.
    */
-  async function handleResumedWizardClose() {
-    setResuming(false);
-    try {
-      setDraft(await api.getGameDraft());
-    } catch {
-      setDraft(null);
-    }
+  async function refreshDraft(): Promise<boolean> {
+    latestActionRef.current += 1;
+    const action = latestActionRef.current;
+    const saved = await readDraft();
+    if (action !== latestActionRef.current) return false;
+    setDraft(saved);
+    return true;
   }
+
+  /** Opens the wizard on the saved draft if there is one, otherwise blank. */
+  async function handleAddGame(opener: HTMLButtonElement) {
+    openerRef.current = opener;
+    if (await refreshDraft()) setWizardOpen(true);
+  }
+
+  /** Opens the wizard on the draft the banner shows. */
+  function handleResume() {
+    latestActionRef.current += 1;
+    openerRef.current = null;
+    setWizardOpen(true);
+  }
+
+  /** Focuses the button that opened the wizard, or the header "Add game" button if that one is gone. */
+  function restoreFocus() {
+    const opener = openerRef.current?.isConnected ? openerRef.current : headerButtonRef.current;
+    opener?.focus();
+  }
+
+  /** Unmounts the closed wizard and refreshes the banner from what the wizard just saved or cleared. */
+  async function handleWizardClose() {
+    setWizardOpen(false);
+    // Hides the banner until the re-read lands, so Resume can't reopen the copy from before these edits.
+    setDraft(null);
+    await refreshDraft();
+  }
+
+  const renderAddGameButton = (ref?: Ref<HTMLButtonElement>) => (
+    <Button ref={ref} type="button" onClick={(event) => void handleAddGame(event.currentTarget)}>
+      <Plus />
+      Add game
+    </Button>
+  );
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -148,23 +170,19 @@ export function GamesPage() {
         <PageHeader title="Games">
           <div className="flex items-center gap-4">
             <PollingIndicator />
-            {/* Hidden while a resumed draft is open (`resuming`) so only one
-                AddGameWizard instance can ever be mid-edit at a time — two
-                open instances would both autosave into the single
-                `addGameWizardDraft` slot and race each other. */}
-            {!resuming && <AddGameWizard />}
+            {renderAddGameButton(headerButtonRef)}
           </div>
         </PageHeader>
       </div>
 
-      {draft && !resuming && (
+      {draft && !wizardOpen && (
         <div
           role="status"
           className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-orange)]/40 bg-[var(--color-orange)]/10 px-4 py-3 text-sm text-[var(--color-orange)]"
         >
           <span>Unfinished draft: {draft.draft.name || 'untitled'}</span>
           <div className="flex items-center gap-3 shrink-0">
-            <Button type="button" variant="outline" onClick={() => setResuming(true)}>
+            <Button type="button" variant="outline" onClick={handleResume}>
               Resume
             </Button>
             <Button type="button" variant="outline" onClick={() => void handleDiscardDraft()}>
@@ -173,12 +191,12 @@ export function GamesPage() {
           </div>
         </div>
       )}
-      {draft && resuming && (
+      {wizardOpen && (
         <AddGameWizard
-          initialDraft={{ ...draft.draft, webPort: draft.draft.webPort ?? null }}
-          initialStepIndex={draft.stepIndex}
-          hideTrigger
-          onClose={() => void handleResumedWizardClose()}
+          initialDraft={draft ? { ...draft.draft, webPort: draft.draft.webPort ?? null } : undefined}
+          initialStepIndex={draft?.stepIndex}
+          onClose={() => void handleWizardClose()}
+          onRestoreFocus={restoreFocus}
         />
       )}
 
@@ -193,11 +211,7 @@ export function GamesPage() {
           emptyMessage={
             <>
               <p>No games declared or deployed yet.</p>
-              {!resuming && (
-                <div className="mt-4 flex justify-center">
-                  <AddGameWizard />
-                </div>
-              )}
+              <div className="mt-4 flex justify-center">{renderAddGameButton()}</div>
             </>
           }
         >

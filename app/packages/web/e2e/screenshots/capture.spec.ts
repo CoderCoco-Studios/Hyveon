@@ -141,7 +141,7 @@ test('games-add-wizard.png', async () => {
   try {
     await gotoRoute(win, '/games');
     await disableMotion(win);
-    // Two `AddGameWizard` mounts exist (header action + empty-state CTA);
+    // Two "Add game" buttons exist (header action + empty-state CTA);
     // with a populated games list only the header one renders, but `.first()`
     // keeps this robust either way.
     await win.getByRole('button', { name: 'Add game' }).first().click();
