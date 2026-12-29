@@ -92,7 +92,7 @@ Start and stop a game's container on demand, publish its address in DNS while it
 5. `shared/src/aws/ecsTask.ts` — `getTaskEniId`, `getTaskPrivateIp`, `resolveEniPublicIp`; shared by the provider, update-dns and the health-check Lambda.
 6. `shared/src/cloud.ts` — the `CloudProvider` interface and `WorkloadStatus`, plus store interfaces owned by other leaves.
 7. `CostService` + `CostsController` (app/packages/desktop-main/src/services/CostService.ts, controllers/costs.controller.ts) — `costs.estimate` reads `gameNames` from stack outputs, describes each task definition, and returns `$/hour`, `$/day` (24 h), `$/month` (4 h × 30); the hourly figure comes from `estimateFargateHourlyCost` in `@hyveon/shared`.
-8. `GameStatusProvider` (app/packages/web/src/polling/game-status-provider.component.tsx) — registers the app-wide `status` poller (20 s, overridable by `VITE_STATUS_POLL_MS`) and fetches `costs.estimate` on mount; `reloadEstimates` re-fetches it on demand.
+8. `GameStatusProvider` (app/packages/web/src/polling/game-status-provider.component.tsx) — registers the app-wide `status` poller (20 s, overridable by `VITE_STATUS_POLL_MS`) and fetches `costs.estimate` on mount and when a poll's set of games changes, retrying a failed fetch on later polls; `reloadEstimates` re-fetches it on demand.
 9. Dashboard (app/packages/web/src/pages/dashboard.page.tsx, components/game-card.component.tsx, kpi-strip.component.tsx, hooks/use-game-actions.hook.ts) — game cards with Start/Stop, a 3 s refresh and an Undo toast on Stop (`useGameActions`), a Files action that navigates to the helper-task file browser at `/games/:game/files` with `autoStart` state, and the KPI tiles "Current run rate" and "Est. month cap".
 10. Costs page (app/packages/web/src/pages/costs.page.tsx) — per-game estimate table, calls `reloadEstimates` on mount, and the static Cost Explorer console link (`AWS_COST_EXPLORER_URL`).
 11. `AwsModule` (app/packages/desktop-main/src/modules/aws.module.ts) — provides `Ec2Service`, `EcsService`, `LogsService`, `CostService`, `SchedulerService`, `PublicIpService`, `FileManagerService`.
@@ -106,7 +106,7 @@ Start and stop a game's container on demand, publish its address in DNS while it
 | DNS Lifecycle | `RT-TASK-DNS-001` to `RT-TASK-DNS-019` | 19 | 0 | 0 |
 | Discord Follow-up on Task State | `RT-TASK-NOTIFY-001` to `RT-TASK-NOTIFY-006` | 6 | 0 | 0 |
 | Cost Estimates | `RT-TASK-COST-001` to `RT-TASK-COST-012` | 12 | 0 | 0 |
-| Dashboard and Costs Page | `RT-TASK-UI-001` to `RT-TASK-UI-016` | 16 | 0 | 0 |
+| Dashboard and Costs Page | `RT-TASK-UI-001` to `RT-TASK-UI-018` | 18 | 0 | 0 |
 
 **Summary:** 80 of 80 active specs implemented; 0 deferred; 0 gaps.
 
