@@ -232,13 +232,23 @@ describe('validateNetworkingStep', () => {
     expect(issues.some((issue) => issue.path === 'ports[1]')).toBe(true);
   });
 
-  it('should flag a port that collides with an already-declared game (cross-game collision)', () => {
-    const existing = makeExistingGame({ name: 'valheim', ports: [{ container: 25565, protocol: 'tcp' }] });
+  it('should flag a port that is the webPort of an already-declared game (cross-game rule)', () => {
+    const existing = makeExistingGame({ name: 'valheim', https: true, webPort: 25565, ports: [] });
     const issues = validateNetworkingStep(
       makeValidDraft({ name: 'minecraft', ports: [{ container: 25565, protocol: 'tcp', visibility: 'public' }] }),
       [existing],
     );
     expect(issues.some((issue) => issue.path === 'ports[0]' && issue.message.includes('valheim'))).toBe(true);
+  });
+
+  // @spec GAME-PORT-005
+  it('should not flag a port that an already-declared game also uses', () => {
+    const existing = makeExistingGame({ name: 'valheim', ports: [{ container: 25565, protocol: 'tcp', visibility: 'internal' }] });
+    const issues = validateNetworkingStep(
+      makeValidDraft({ name: 'minecraft', ports: [{ container: 25565, protocol: 'tcp', visibility: 'public' }] }),
+      [existing],
+    );
+    expect(issues).toEqual([]);
   });
 
   it('should not flag a self-collision when re-validating an already-declared game under its own name', () => {

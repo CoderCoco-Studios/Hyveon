@@ -23,6 +23,7 @@
  */
 
 import { AlertTriangle } from 'lucide-react';
+import type { PortVisibilityWarning } from '@hyveon/shared';
 import type { GameServerValidationIssue } from '@hyveon/shared/gameServerValidator';
 import { Button } from '@/components/ui/button.component';
 import { FormField } from '@/components/ui/form-field.component';
@@ -51,6 +52,8 @@ export interface NetworkingStepProps {
   ports: WizardDraftPort[];
   /** Validation issues for this step (e.g. from `validateNetworkingStep()`), positioned via `ports[N]` / `ports[N].field` paths, or `webPort` for the web-port field. */
   issues: GameServerValidationIssue[];
+  /** Non-blocking notes from `findPortVisibilityWarnings()`, shown under the row their `ports[N]` path names. */
+  warnings?: PortVisibilityWarning[];
   /** Called with the full replacement `ports` array on every add/remove/edit. */
   onChange: (ports: WizardDraftPort[]) => void;
   /** Current draft value of the `https` flag. */
@@ -81,6 +84,7 @@ function rowError(issues: GameServerValidationIssue[], index: number): GameServe
 }
 
 // @spec GAME-HTTPS-001, GAME-HTTPS-011, GAME-HTTPS-012, GAME-HTTPS-014, GAME-PORT-008, GAME-PORT-013
+// @spec GAME-PORT-016, GAME-PORT-017
 /**
  * Row editor for the wizard's "Networking" step. Renders one row per port
  * with a container-port input, protocol select, and remove button, plus an
@@ -89,6 +93,7 @@ function rowError(issues: GameServerValidationIssue[], index: number): GameServe
 export function NetworkingStep({
   ports,
   issues,
+  warnings = [],
   onChange,
   https,
   onHttpsChange,
@@ -196,6 +201,7 @@ export function NetworkingStep({
       <div className="space-y-3">
         {ports.map((port, index) => {
           const issue = rowError(issues, index);
+          const warning = warnings.find((candidate) => candidate.path === `ports[${index}]`);
           return (
             <div
               key={index}
@@ -260,6 +266,7 @@ export function NetworkingStep({
                   <NativeSelect
                     {...fieldProps}
                     value={port.visibility}
+                    aria-describedby={warning ? `port-warning-${index}` : undefined}
                     onChange={(event) => updateRow(index, { visibility: event.target.value as WizardDraftPort['visibility'] })}
                   >
                     {VISIBILITY_OPTIONS.map((visibility) => (
@@ -284,6 +291,17 @@ export function NetworkingStep({
               {issue && (
                 <p id={`port-error-${index}`} role="alert" className="w-full text-xs text-[var(--color-red)]">
                   {issue.message}
+                </p>
+              )}
+
+              {warning && (
+                <p
+                  id={`port-warning-${index}`}
+                  role="status"
+                  className="flex w-full items-start gap-2 text-xs text-[var(--color-amber)]"
+                >
+                  <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                  <span>{warning.message}</span>
                 </p>
               )}
             </div>

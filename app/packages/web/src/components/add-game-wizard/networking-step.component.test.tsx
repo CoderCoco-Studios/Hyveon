@@ -25,6 +25,28 @@ describe('NetworkingStep', () => {
     expect(screen.getByText('No ports configured yet.')).toBeInTheDocument();
   });
 
+  // @spec GAME-PORT-016, GAME-PORT-017
+  it('should show a visibility warning on its own row and describe the visibility select with it, without marking the row invalid', () => {
+    render(
+      <NetworkingStep
+        ports={makePorts()}
+        issues={[]}
+        warnings={[{ path: 'ports[1]', message: 'Port 25566/udp is VPC-only in "ark".' }]}
+        onChange={vi.fn()}
+        https={false}
+        onHttpsChange={vi.fn()} webPort={null} onWebPortChange={vi.fn()}
+        healthCheck={DISABLED_HEALTH_CHECK}
+        onHealthCheckChange={vi.fn()}
+      />,
+    );
+
+    const row = within(screen.getByTestId('port-row-1'));
+    expect(row.getByRole('status')).toHaveTextContent('Port 25566/udp is VPC-only in "ark".');
+    expect(row.getByLabelText('Visibility')).toHaveAccessibleDescription(/VPC-only in "ark"/);
+    expect(row.getByLabelText('Container port')).toHaveAttribute('aria-invalid', 'false');
+    expect(within(screen.getByTestId('port-row-0')).queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('should append a blank row when "Add port" is clicked', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

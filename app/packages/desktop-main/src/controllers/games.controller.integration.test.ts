@@ -408,7 +408,7 @@ describe('GamesController + GamesWriteService games.create failure paths', () =>
 
   // @spec GAME-WRITE-002
   it("should surface code 'validation' with a name-path issue and write nothing when creating a game with an already-declared name", async () => {
-    // `validateGameServer()`'s own port-collision check skips a sibling
+    // `validateGameServer()`'s cross-game port checks skip a sibling
     // whose `name` matches the proposed entry (it's designed for the
     // update-in-place self-exclusion case), so a same-name duplicate on
     // create passes structural/business-rule validation cleanly — the

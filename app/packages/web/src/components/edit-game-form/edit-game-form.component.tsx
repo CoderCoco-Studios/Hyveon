@@ -6,16 +6,16 @@
  * The `name` field is read-only: renaming a declared game is a
  * delete+recreate, not an update, so it's out of scope for this form.
  * Submits via `api.updateGame`, and the draft is validated against every
- * *other* declared game — the entry being edited is excluded from the
- * collision list by name, mirroring `checkPortCollisions`'s own
- * self-exclusion in `@hyveon/shared/gameServerValidator`.
+ * *other* declared game — the entry being edited is excluded by name.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import type { GameServerValidationIssue } from '@hyveon/shared/gameServerValidator';
+import { errMessage, findPortVisibilityWarnings } from '@hyveon/shared';
 import { Button } from '@/components/ui/button.component';
+import { ErrorBanner } from '@/components/error-banner.component';
 import { SectionCard } from '@/components/section-card.component';
 import { api, type GameWriteSuccess, type RedactedGameServer, type UpdateGamePayload } from '../../api.service.js';
 import { IdentityStep } from '../add-game-wizard/identity-step.component.js';
@@ -36,6 +36,7 @@ export interface EditGameFormProps {
 // @spec IAC-RUN-PLAN-010
 // @spec GAME-VALID-001, GAME-VALID-008, GAME-RES-001, GAME-RES-005, GAME-ENV-001, GAME-ENV-004, GAME-ENV-005
 // @spec GAME-ENV-008, GAME-HTTPS-001, GAME-HTTPS-002, GAME-HTTPS-003, GAME-HTTPS-013, GAME-HOST-013, GAME-WIZ-002
+// @spec GAME-PORT-016, GAME-PORT-017, GAME-PORT-018
 /**
  * Self-contained "Edit game" form: prefills a {@link WizardDraft} from
  * `game`, renders every wizard step flattened in one view (name read-only),
@@ -45,6 +46,7 @@ export interface EditGameFormProps {
 export function EditGameForm({ game, onSaved }: EditGameFormProps) {
   const [draft, setDraft] = useState<WizardDraft>(() => draftFromGameServer(game));
   const [existingGames, setExistingGames] = useState<RedactedGameServer[]>([]);
+  const [gamesLoadError, setGamesLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [serverIssues, setServerIssues] = useState<GameServerValidationIssue[] | null>(null);
@@ -59,21 +61,24 @@ export function EditGameForm({ game, onSaved }: EditGameFormProps) {
   }, []);
 
   // Refreshes the list of every other declared game (used for the
-  // cross-game port-collision check) on mount, mirroring the add wizard's
+  // cross-game port and visibility checks) on mount, mirroring the add wizard's
   // own `api.games()` effect. The entry being edited is excluded by name so
-  // it never collides with its own, unchanged ports.
+  // it is never compared with itself.
   useEffect(() => {
     let cancelled = false;
     api
       .games()
       .then(({ games }) => {
         if (cancelled || !mountedRef.current) return;
+        setGamesLoadError(null);
         setExistingGames(
           games.flatMap((entry) => (entry.config && entry.config.name !== game.name ? [entry.config] : [])),
         );
       })
-      .catch(() => {
-        if (!cancelled && mountedRef.current) setExistingGames([]);
+      .catch((err: unknown) => {
+        if (cancelled || !mountedRef.current) return;
+        setExistingGames([]);
+        setGamesLoadError(errMessage(err) || 'unknown error');
       });
     return () => {
       cancelled = true;
@@ -158,6 +163,13 @@ export function EditGameForm({ game, onSaved }: EditGameFormProps) {
 
   return (
     <div className="space-y-4">
+      {gamesLoadError && (
+        <ErrorBanner>
+          Could not load the other games: {gamesLoadError}. HTTPS port conflicts with them are only checked when you
+          save, and port visibility could not be compared with theirs.
+        </ErrorBanner>
+      )}
+
       <SectionCard title="Identity">
         <IdentityStep draft={draft} issues={issues} onChange={patchDraft} nameDisabled />
       </SectionCard>
@@ -170,6 +182,7 @@ export function EditGameForm({ game, onSaved }: EditGameFormProps) {
         <NetworkingStep
           ports={draft.ports}
           issues={issues}
+          warnings={findPortVisibilityWarnings(game.name, draft.ports, existingGames)}
           onChange={(ports) => patchDraft({ ports })}
           https={draft.https}
           onHttpsChange={(https) => patchDraft({ https })}

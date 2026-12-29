@@ -514,6 +514,24 @@ describe('defineSecurityGroups', () => {
     ]);
   });
 
+  // @spec GAME-PORT-003
+  it('should ingress a port publicly and from the VPC when two games declare it with different visibility', async () => {
+    const provider = new aws.Provider('aws', { region: 'us-east-1' });
+    const base = { image: 'example/game:latest', cpu: 1024, memory: 2048, volumes: [{ name: 'saves', container_path: '/data' }] };
+    const gameServers: Record<string, GameServerConfig> = {
+      vein: { ...base, ports: [{ container: 7777, protocol: 'udp' }] },
+      satisfactory: { ...base, ports: [{ container: 7777, protocol: 'udp', visibility: 'internal' }] },
+    };
+    await runDefineSecurityGroups({ projectName: 'hyveon', gameServers, vpcId: 'vpc-mock', provider });
+
+    const ingress = findByName(mocks.resources, 'hyveon-sg').inputs.ingress;
+    expect(ingress).toHaveLength(2);
+    expect(ingress).toEqual([
+      expect.objectContaining({ fromPort: 7777, protocol: 'udp', cidrBlocks: ['0.0.0.0/0'] }),
+      expect.objectContaining({ fromPort: 7777, protocol: 'udp', description: 'Game port 7777/udp (internal)' }),
+    ]);
+  });
+
   // @spec GAME-PORT-012
   it('should collapse the same icmp type/visibility pair declared by two games into a single ingress rule', async () => {
     const provider = new aws.Provider('aws', { region: 'us-east-1' });

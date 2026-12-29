@@ -389,7 +389,7 @@ describe('AddGameWizard — submit failure paths', () => {
       ok: false,
       code: 'validation',
       issues: [
-        { path: 'ports[0]', message: 'Port 25565/tcp collides with existing game "valheim".' },
+        { path: 'ports[0]', message: 'Port 25565/tcp is the webPort of game "valheim".' },
         { path: 'name', message: 'A game named "mygame" already exists.' },
       ],
     });
@@ -402,12 +402,12 @@ describe('AddGameWizard — submit failure paths', () => {
     expect(await screen.findByText(/Fix the highlighted fields on these steps: .*Identity.*Networking/)).toBeInTheDocument();
   });
 
-  // @spec GAME-IPC-007
+  // @spec GAME-IPC-007, GAME-PORT-018
   it('should tell the operator the existing games could not be loaded instead of silently checking against none', async () => {
     apiMock.games.mockRejectedValue(new Error('IPC unavailable'));
     await openWizard();
 
-    expect(await screen.findByText(/Could not load the existing games.*IPC unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load the existing games.*IPC unavailable.*visibility/)).toBeInTheDocument();
   });
 
   it('should leave the dialog open on the Review step and surface the server message on a conflict/error failure', async () => {

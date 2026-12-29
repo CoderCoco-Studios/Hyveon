@@ -59,7 +59,7 @@ export type WizardStep = AddGameWizardStep;
  */
 export type WizardMode = 'create' | 'edit';
 
-/** Placeholder name used to validate a draft before the operator has typed one, so the port-collision self-exclusion check never accidentally matches a real existing game. */
+/** Placeholder name used to validate a draft before the operator has typed one, so the cross-game self-exclusion check never accidentally matches a real existing game. */
 const DRAFT_NAME_PLACEHOLDER = '__draft__';
 
 /**
@@ -381,7 +381,7 @@ export function affectedStepsForIssues(issues: readonly { path: string }[]): Wiz
  * server-side rule the way it once did), and not already used by another
  * declared game. This lives outside {@link validateGameServer} because that
  * function treats `name` purely as the map key for self-exclusion in the
- * port-collision check, not as a field to validate in its own right.
+ * cross-game port checks, not as a field to validate in its own right.
  *
  * In `'edit'` {@link mode}, returns no issues at all — see {@link WizardMode}'s
  * doc for why an already-declared game's immutable name must never be
