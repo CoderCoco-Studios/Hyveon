@@ -51,7 +51,7 @@ The page fetches once when you open it. Navigate away and back to refresh it.
 |---|---|
 | Fetch in flight | The card's normal loading placeholder, no table yet |
 | Fetch failed | `Failed to load games: <error>` in place of the table |
-| No games declared or deployed | `No games declared or deployed yet.`, with an **Add game** button beneath it (hidden while a resumed draft is open) |
+| No games declared or deployed | `No games declared or deployed yet.`, with an **Add game** button beneath it |
 
 ### Status chips
 
@@ -88,7 +88,9 @@ above the table and summarises the same drift in counts.
 ## Adding a game
 
 **Add game** opens a six-step dialog titled **Add a game server**, with the
-current step shown as `Step 1 of 6: Identity`.
+current step shown as `Step 1 of 6: Identity`. If you have an unfinished
+draft, it opens on that draft instead, at the step you left off on (see
+[Draft autosave](#draft-autosave)).
 
 ![The Add game wizard on its Identity step, with Name, Image and Connect message fields and Back/Next buttons](/img/app/games-add-wizard.png)
 
@@ -446,14 +448,15 @@ flush-on-close behavior above means you'd lose at most a few seconds of
 typing, but a persistently unwritable store means autosave doesn't help at
 all for that session.
 
-Environment variable values and file-seed contents you type in are **not**
-included in what's autosaved or restored — see
+Environment variable values, file-seed contents and health-check credentials
+you type in are **not** restored when you reopen a draft — see
 [Draft resume and secrets](#draft-resume-and-secrets) below.
 
 The draft is saved by the Electron **main** process, not kept in the page's
 own React state — so it survives more than just navigating away and back.
-Quitting and relaunching the whole app still leaves it in place. The next
-time you open the Games page, an orange banner appears above the table:
+Quitting and relaunching the whole app still leaves it in place. As soon as
+you close the wizard, and each time you open the Games page, an orange banner
+appears above the table:
 
 > Unfinished draft: `<name>` — **Resume** / **Discard**
 
@@ -462,8 +465,9 @@ time you open the Games page, an orange banner appears above the table:
 wizard; if the delete fails, an error toast says so and the banner stays. The banner never opens the wizard on its own — resuming is always
 something you click.
 
-There is only one draft slot: starting a second add-game draft (via Discard,
-then Add game again) overwrites whatever was saved before. Submitting
+There is only one draft slot. While it holds a draft, **Add game** reopens that
+draft, the same as **Resume**, so a new game can't overwrite it. To start a
+different game, click **Discard** first. Submitting
 successfully clears the saved draft along with the in-memory one; a failed
 submission (validation, conflict, or server error) leaves it in place so you
 can retry. If the saved entry is ever unreadable — for example after an app
@@ -484,7 +488,7 @@ never included in a resumed draft — only the variable/file *names*, the
 chosen credential type, and whether a credential is set, come back. If you'd
 typed a database password, a health-check credential ARN or basic/bearer
 credential, or other sensitive value before closing, you'll need to re-enter
-it after clicking Resume. This is deliberate: those fields are the most
+it after reopening the draft. This is deliberate: those fields are the most
 likely to hold something you'd consider a secret, so the app strips them out
 of what's read back to the wizard rather than round-tripping them through
 the Electron IPC layer on every resume.

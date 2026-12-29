@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 
 const apiMock = vi.hoisted(() => ({
   status: vi.fn(),
@@ -313,9 +313,6 @@ describe('GamesPage', () => {
     await user.keyboard('{Escape}');
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a game server' })).not.toBeInTheDocument());
-    // Only the page's own header "Add game" trigger should remain — the
-    // resumed instance renders with `hideTrigger`, so closing it must not
-    // leave a second, dangling trigger button behind.
     expect(screen.getAllByRole('button', { name: 'Add game' })).toHaveLength(1);
   });
 
@@ -337,6 +334,99 @@ describe('GamesPage', () => {
     // rather than leaving it hidden until the next full page load.
     await screen.findByText(/Unfinished draft: unfinished-game/i);
     expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+  });
+
+  /** Backs the draft API mocks with one in-memory slot, like the main-process store; returns a reader for the saved name. */
+  function mockDraftSlot(initial: unknown = null): () => string | undefined {
+    let slot = initial;
+    apiMock.getGameDraft.mockImplementation(async () => slot);
+    apiMock.saveGameDraft.mockImplementation(async (draft: unknown, stepIndex: number) => {
+      slot = { draft, stepIndex, savedAt: '2026-08-09T00:00:00.000Z' };
+    });
+    return () => (slot as { draft: { name: string } } | null)?.draft.name;
+  }
+
+  // @spec GAME-DRAFT-004, GAME-DRAFT-006
+  it('should show the resume banner as soon as a new game wizard is closed by clicking outside it', async () => {
+    const savedName = mockDraftSlot();
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    await user.click(await screen.findByRole('button', { name: 'Add game' }));
+    await user.type(await screen.findByLabelText('Name'), 'vein');
+
+    await user.click(document.body);
+
+    expect(await screen.findByText('Unfinished draft: vein')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(savedName()).toBe('vein');
+  });
+
+  // @spec GAME-DRAFT-006
+  it('should show no banner after closing a new game wizard that was never edited', async () => {
+    mockDraftSlot();
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    await user.click(await screen.findByRole('button', { name: 'Add game' }));
+    await screen.findByRole('dialog');
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByText(/Unfinished draft/i)).not.toBeInTheDocument();
+  });
+
+  // @spec GAME-DRAFT-014
+  it.each([
+    { button: 'header', index: 0 },
+    { button: 'empty-state', index: 1 },
+  ])('should reopen the saved draft instead of a blank form from the $button "Add game" button', async ({ index }) => {
+    apiMock.games.mockResolvedValue({ games: [] });
+    mockDraftSlot({ draft: sampleDraft, stepIndex: 0, savedAt: '2026-08-09T00:00:00.000Z' });
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    await screen.findByText('No games declared or deployed yet.');
+
+    await user.click(screen.getAllByRole('button', { name: 'Add game' })[index]!);
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('unfinished-game');
+  });
+
+  // @spec GAME-DRAFT-014
+  it('should open a blank wizard from "Add game" after the draft is discarded', async () => {
+    mockDraftSlot({ draft: sampleDraft, stepIndex: 0, savedAt: '2026-08-09T00:00:00.000Z' });
+    apiMock.clearGameDraft.mockImplementationOnce(async () => {
+      mockDraftSlot();
+    });
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByText(/Unfinished draft/i)).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Add game' }));
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('');
+  });
+
+  // @spec GAME-DRAFT-014
+  it('should open a blank wizard from "Add game" when the saved draft cannot be read', async () => {
+    apiMock.getGameDraft.mockRejectedValue(new Error('unreadable'));
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+
+    await user.click(await screen.findByRole('button', { name: 'Add game' }));
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('');
+  });
+
+  it('should return focus to "Add game" when the wizard closes', async () => {
+    const user = userEvent.setup();
+    renderPage(<GamesPage />, { initialEntries: ['/games'] });
+    await user.click(await screen.findByRole('button', { name: 'Add game' }));
+    await screen.findByRole('dialog');
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add game' })).toHaveFocus());
   });
 
   it('should hide the header "Add game" trigger while a resumed draft is open', async () => {

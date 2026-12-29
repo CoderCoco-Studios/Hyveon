@@ -10,15 +10,14 @@
  * the operator stops typing), flushed immediately on dialog close, and
  * cleared (`api.clearGameDraft`) only on a successful submit — never on a
  * validation/conflict/error failure, since the operator still needs it to
- * retry. `initialDraft`/`hideTrigger` let a caller (the games-page "resume
- * draft" banner) reopen the dialog pre-populated with a saved draft without
- * leaving behind a second, dangling "Add game" trigger button.
+ * retry. The dialog is open from the moment the component mounts; the games
+ * page owns the buttons that mount it, blank or with a saved draft.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Plus, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import type { GameServerValidationIssue } from '@hyveon/shared/gameServerValidator';
 import { Button } from '@/components/ui/button.component';
 import { ErrorBanner } from '@/components/error-banner.component';
@@ -29,7 +28,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog.component';
 import { api, type GameServer } from '../../api.service.js';
 import { IdentityStep } from './identity-step.component.js';
@@ -62,29 +60,16 @@ const STEP_LABELS: Record<WizardStep, string> = {
   review: 'Review',
 };
 
-/** Props accepted by {@link AddGameWizard}. All optional — every existing call site (`<AddGameWizard />`) keeps working unchanged. */
+/** Props accepted by {@link AddGameWizard}. */
 export interface AddGameWizardProps {
-  /** Pre-populates the draft, e.g. when resuming a saved draft from the games-page banner. Supplying this also opens the dialog immediately, skipping the trigger-button click. */
+  /** Pre-populates the draft when resuming a saved one; omitted for a blank form. */
   initialDraft?: WizardDraft;
   /** Pre-populates the step index alongside `initialDraft`. Ignored without `initialDraft`. */
   initialStepIndex?: number;
   /**
-   * Skips rendering the `Add game` trigger button, rendering just the
-   * `Dialog`/`DialogContent`. Defaults to `false` so every pre-existing call
-   * site keeps rendering its trigger unchanged. Intended for a resumed-draft
-   * instance (which already self-opens via `initialDraft`) that has no
-   * business offering a *second* way to re-open itself once closed — see the
-   * games-page resume banner, the only caller that passes `true`.
-   */
-  hideTrigger?: boolean;
-  /**
-   * Called after the dialog closes (Escape/overlay click/Cancel, or a
-   * successful submit) — after the pending autosave flush and internal
-   * state reset. Lets a caller mounting a resumed-draft instance
-   * (`hideTrigger`) know when to stop rendering it and restore its own
-   * resume/discard banner, rather than leaving that banner permanently
-   * hidden once `resuming` is set — see the games-page resume banner, the
-   * only caller that passes this.
+   * Called after the dialog closes (Escape/overlay click, or a successful
+   * submit), once any pending draft save has been sent. The caller should
+   * unmount the wizard here.
    */
   onClose?: () => void;
 }
@@ -92,25 +77,20 @@ export interface AddGameWizardProps {
 // @spec GAME-WIZ-001, GAME-WIZ-002, GAME-WIZ-003, GAME-WIZ-004, GAME-WIZ-005, GAME-WIZ-006, GAME-VALID-001, GAME-VALID-007
 // @spec GAME-VALID-009, GAME-ENV-001, GAME-ENV-008, GAME-HTTPS-013, GAME-DRAFT-009, GAME-IPC-007
 /**
- * Self-contained "Add game" dialog: renders its own trigger button, walks the
+ * "Add game" dialog, open from mount: walks the
  * operator through the six wizard steps, and owns the `games.create` submit
  * handler. See the module doc above for the full submit-result contract.
  */
 export function AddGameWizard({
   initialDraft,
   initialStepIndex,
-  hideTrigger = false,
   onClose,
 }: AddGameWizardProps = {}) {
   const navigate = useNavigate();
 
-  // Seeding `open`'s initial value from `initialDraft` (rather than a
-  // controlled `open` prop the parent keeps passing every render) means the
-  // dialog's own `handleOpenChange(false)` remains the single source of
-  // truth for closing it — a resumed wizard can still be cancelled/closed
-  // normally, unlike a parent-pinned `open={true}` prop that `Dialog` would
-  // never see flip back to `false`.
-  const [open, setOpen] = useState(initialDraft !== undefined);
+  const [open, setOpen] = useState(true);
+  // Radix restores focus only to its own trigger, and this dialog has none.
+  const [opener] = useState(() => document.activeElement);
   const [stepIndex, setStepIndex] = useState(initialStepIndex ?? 0);
   const [draft, setDraft] = useState<WizardDraft>(initialDraft ?? createEmptyWizardDraft());
   const [existingGames, setExistingGames] = useState<GameServer[]>([]);
@@ -283,6 +263,8 @@ export function AddGameWizard({
         } catch {
           // A failed clear is logged in main and must not block closing after a successful create.
         }
+        // Closing flushes any edited draft, which would write the created game back into the slot just cleared.
+        resetAutosave();
         applyOpen(false);
         navigate(`/games/${payload.name}`);
         return;
@@ -314,15 +296,13 @@ export function AddGameWizard({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      {!hideTrigger && (
-        <DialogTrigger asChild>
-          <Button type="button">
-            <Plus />
-            Add game
-          </Button>
-        </DialogTrigger>
-      )}
-      <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent
+        className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (opener instanceof HTMLElement) opener.focus();
+        }}
+      >
         <DialogHeader className="shrink-0 space-y-1.5 px-6 pt-6">
           <DialogTitle>Add a game server</DialogTitle>
           <DialogDescription>

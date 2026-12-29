@@ -80,10 +80,9 @@ function resetApiMocks() {
   toastMock.error.mockClear();
 }
 
-/** Opens the wizard dialog via its trigger button and waits for the first step to render. */
+/** Mounts the wizard, which opens at once, and waits for the first step to render. */
 async function openWizard() {
   render(<AddGameWizard />);
-  await userEvent.click(screen.getByRole('button', { name: /add game/i }));
   await screen.findByRole('heading', { name: 'Add a game server' });
 }
 
@@ -464,7 +463,6 @@ describe('AddGameWizard — draft autosave', () => {
 
   it('should flush a pending save when the component unmounts without the dialog being closed first', async () => {
     const { unmount } = render(<AddGameWizard />);
-    await userEvent.click(screen.getByRole('button', { name: /add game/i }));
     await screen.findByRole('heading', { name: 'Add a game server' });
     await fillIdentityStep();
 
@@ -503,14 +501,17 @@ describe('AddGameWizard — draft autosave', () => {
   });
 
   // @spec GAME-DRAFT-009
-  it('should clear the saved draft on successful submit', async () => {
+  it('should clear the saved draft on successful submit and not save it again while closing', async () => {
     apiMock.createGame.mockResolvedValue({ ok: true, games: [] });
     await openWizard();
     await fillHappyPathToReview();
 
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
-    await waitFor(() => expect(apiMock.clearGameDraft).toHaveBeenCalled());
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/games/mygame'));
+    expect(apiMock.clearGameDraft).toHaveBeenCalledOnce();
+    const [cleared] = apiMock.clearGameDraft.mock.invocationCallOrder;
+    expect(apiMock.saveGameDraft.mock.invocationCallOrder.filter((order) => order > cleared!)).toEqual([]);
   });
 
   // @spec GAME-DRAFT-013
@@ -660,7 +661,6 @@ describe('AddGameWizard — resuming from a saved draft', () => {
           name: 'resumed', image: 'some/image', cpu: 256, memory: 512,
         }}
         initialStepIndex={0}
-        hideTrigger
         onClose={onClose}
       />,
     );
