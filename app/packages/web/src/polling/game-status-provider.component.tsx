@@ -80,6 +80,12 @@ export function GameStatusProvider({ children }: { children: ReactNode }) {
   const estimateFetchRef = useRef(0);
   /** True while the latest estimate fetch has failed and no newer one has started. */
   const estimateRetryDueRef = useRef(false);
+  /**
+   * Fetches `costs.estimate` into state. Never rejects: a failure goes to `estimatesError` and marks a retry due,
+   * and a fetch superseded by a newer one resolves without changing anything.
+   *
+   * @param toastFailure - Whether to toast a failure; `false` for retries, which would repeat the same toast.
+   */
   const fetchEstimates = useCallback(async (toastFailure: boolean) => {
     const fetchId = ++estimateFetchRef.current;
     estimateRetryDueRef.current = false;
@@ -96,6 +102,7 @@ export function GameStatusProvider({ children }: { children: ReactNode }) {
       if (toastFailure) toast.error('Could not load cost estimates', { description: failure.message });
     }
   }, []);
+  /** Fetches estimates for a new reason (mount, page open, changed games), toasting a failure. */
   const reloadEstimates = useCallback(() => fetchEstimates(true), [fetchEstimates]);
 
   /** Sorted game names from the last successful poll; `null` until one succeeds. */
