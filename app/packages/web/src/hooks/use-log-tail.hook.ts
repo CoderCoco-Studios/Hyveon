@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errMessage } from '@hyveon/shared';
 import type { HyveonStreamHandle, LogChunk, LogEventLine, NewerLogsPage, OlderLogsPage } from '@hyveon/desktop-preload';
 import { BRIDGE_UNAVAILABLE } from '@/lib/bridge.utils';
@@ -14,11 +14,15 @@ import { useNowTick } from './use-now-tick.hook.js';
  * the forward paging that runs on scroll-down).
  */
 const WINDOW_SIZE = 300;
+/** Lines requested per older/newer page: half the window, so a page never evicts the lines being read. */
+const PAGE_SIZE = WINDOW_SIZE / 2;
 const AGE_TICK_MS = 10_000;
 /** Scroll distance (px) from the bottom within which the viewer still counts as "pinned to bottom". */
 const BOTTOM_PIN_THRESHOLD_PX = 24;
 /** Scroll distance (px) from the top within which a scroll-up is treated as "requesting older logs". */
 const NEAR_TOP_THRESHOLD_PX = 50;
+/** Distance (px) from the bottom that still counts as exactly at it, absorbing fractional scroll offsets on scaled displays. */
+const AT_BOTTOM_TOLERANCE_PX = 1;
 
 /**
  * A single tailed log line, with its receipt timestamp.
@@ -88,6 +92,7 @@ export interface UseLogTailResult {
   lines: LogLine[];
   paused: boolean;
   autoscroll: boolean;
+  /** Turns autoscroll on or off. Turning it on in `'historical'` mode runs {@link jumpToLatest}. */
   setAutoscroll: (value: boolean) => void;
   search: string;
   setSearch: (value: string) => void;
@@ -96,7 +101,7 @@ export interface UseLogTailResult {
   ageLabel: string | null;
   boxRef: React.RefObject<HTMLDivElement | null>;
   handlePauseToggle: () => void;
-  /** Wire to the log viewer container's `onScroll` — pins/unpins autoscroll based on distance from the bottom, and drives the historical-mode backfill/forward-paging flow. */
+  /** Wire to the log viewer container's `onScroll` — turns autoscroll off when the operator scrolls up and back on when they return to the bottom, and drives the historical-mode backfill/forward-paging flow. */
   handleScroll: () => void;
   /**
    * `'live'` (default) tails new lines straight into {@link lines};
@@ -145,6 +150,11 @@ function toLogLine(line: LogEventLine, live = false): LogLine {
   };
 }
 
+/** Distance (px) from the top of the scroll box to a row in it, as currently scrolled. */
+function offsetWithin(box: Element, row: Element): number {
+  return row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+}
+
 /** Format a millisecond age as a compact "Xs ago" / "Xm ago" / "Xh ago" string. */
 function formatAge(ms: number): string {
   if (ms < 1000) return 'just now';
@@ -160,6 +170,7 @@ function formatAge(ms: number): string {
 // @spec APP-LOGS-ENGINE-006, APP-LOGS-ENGINE-007, APP-LOGS-ENGINE-008, APP-LOGS-ENGINE-009, APP-LOGS-ENGINE-010
 // @spec APP-LOGS-ENGINE-016, APP-LOGS-ENGINE-017, APP-LOGS-ENGINE-018, APP-LOGS-ENGINE-019, APP-LOGS-TAIL-011
 // @spec APP-LOGS-ENGINE-011, APP-LOGS-ENGINE-012, APP-LOGS-ENGINE-013, APP-LOGS-ENGINE-014, APP-LOGS-ENGINE-015
+// @spec APP-LOGS-ENGINE-020, APP-LOGS-ENGINE-021, APP-LOGS-ENGINE-022
 // @spec APP-IPC-STREAM-005
 /**
  * Shared live-tail engine behind both `/logs` (game servers) and
@@ -229,6 +240,10 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
   // was last on, so handleScroll only re-enables it on a genuine return-to-bottom
   // rather than re-flipping a manual off while already parked near the bottom.
   const scrolledAwayRef = useRef(false);
+  // The last seen `scrollTop`, so handleScroll can tell which way the view moved. `null` until the first scroll.
+  const lastScrollTopRef = useRef<number | null>(null);
+  // The top row and its offset within the box just before an older page is prepended above it.
+  const prependAnchorRef = useRef<{ row: Element; offset: number } | null>(null);
   // Synchronously-readable mirror of `mode` — `handleScroll`/`appendLine` run
   // outside React's render cycle and need the current mode immediately, not
   // after the next render commits.
@@ -368,10 +383,23 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     };
   }, [target, startStream, stopStream, resetWindowState]);
 
+  // Puts the previous top row back where it was after a prepend; browser scroll anchoring does nothing at offset 0.
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    const anchor = prependAnchorRef.current;
+    prependAnchorRef.current = null;
+    if (!el || !anchor?.row.isConnected) return;
+    el.scrollTop += offsetWithin(el, anchor.row) - anchor.offset;
+    lastScrollTopRef.current = el.scrollTop;
+  }, [lines]);
 
-  useEffect(() => {
-    if (autoscroll && !paused && mode === 'live' && boxRef.current) {
-      boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  // A layout effect, so no scroll event can run between new lines rendering and the view following them.
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (autoscroll && !paused && mode === 'live' && el) {
+      el.scrollTop = el.scrollHeight;
+      lastScrollTopRef.current = el.scrollTop;
+      scrolledAwayRef.current = false;
     }
   }, [lines, autoscroll, paused, mode]);
 
@@ -402,7 +430,7 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     }
     const before = linesRef.current[0]?.timestamp ?? oldestTimestampRef.current ?? Date.now();
     try {
-      const page = await apiRef.current.getOlder(target, before, WINDOW_SIZE);
+      const page = await apiRef.current.getOlder(target, before, PAGE_SIZE);
       if (windowGenerationRef.current !== generation) return;
       if (page.atOldest || page.lines.length === 0) {
         atOldestRef.current = true;
@@ -415,6 +443,9 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
           atNewestRef.current = false;
           setAtNewest(false);
         }
+        const box = boxRef.current;
+        const topRow = box?.firstElementChild;
+        prependAnchorRef.current = box && topRow ? { row: topRow, offset: offsetWithin(box, topRow) } : null;
         setLines((prev) => {
           const merged = [...older, ...prev];
           return merged.length > WINDOW_SIZE ? merged.slice(0, WINDOW_SIZE) : merged;
@@ -482,7 +513,7 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     const bottomId = linesRef.current[linesRef.current.length - 1]?.id;
     loadingNewerRef.current = true;
     try {
-      const page = await apiRef.current.getNewer(target, after, WINDOW_SIZE, excludeEventIds);
+      const page = await apiRef.current.getNewer(target, after, PAGE_SIZE, excludeEventIds);
       if (windowGenerationRef.current !== generation) return;
       // An older page evicted from the bottom mid-flight, so this page would land after a missing span.
       if (linesRef.current[linesRef.current.length - 1]?.id !== bottomId) return;
@@ -509,17 +540,22 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
   }, [target, deriveForwardCursor]);
 
   /**
-   * Scrolling away from the bottom turns autoscroll off so incoming lines
-   * don't yank the view back down while reading; scrolling back within
-   * {@link BOTTOM_PIN_THRESHOLD_PX} of the bottom afterward turns it back on.
-   * Merely staying near the bottom does not re-enable it, so unchecking the
-   * autoscroll toggle while already pinned to the bottom sticks.
+   * Scrolling up by any distance turns autoscroll off so incoming lines
+   * don't yank the view back down; scrolling back within
+   * {@link BOTTOM_PIN_THRESHOLD_PX} of the bottom afterward turns it back on
+   * in `'live'` mode. Merely staying near the bottom does not re-enable it,
+   * so unchecking the autoscroll toggle while already pinned to the bottom sticks.
    *
-   * Also drives the windowed backfill: scrolling within
+   * Also drives the windowed backfill: scrolling up to within
    * {@link NEAR_TOP_THRESHOLD_PX} of the top triggers {@link loadOlder}
    * (entering `'historical'` mode on the first call), and scrolling back
    * within {@link BOTTOM_PIN_THRESHOLD_PX} of the bottom while already in
    * `'historical'` mode triggers {@link loadNewer}.
+   *
+   * @remarks
+   * Scroll events also fire when lines are appended, evicted or cleared and when the autoscroll effect runs. None of
+   * those moves the view up and leaves it above the bottom while autoscroll is on, so only that combination is taken
+   * as the operator scrolling up.
    */
   const handleScroll = useCallback(() => {
     const el = boxRef.current;
@@ -527,19 +563,28 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const isNearBottom = distanceFromBottom <= BOTTOM_PIN_THRESHOLD_PX;
     const isNearTop = el.scrollTop < NEAR_TOP_THRESHOLD_PX;
+    const previousTop = lastScrollTopRef.current ?? Infinity;
+    const movedUp = el.scrollTop < previousTop;
+    const movedDown = el.scrollTop > previousTop;
+    lastScrollTopRef.current = el.scrollTop;
 
-    if (isNearBottom) {
-      if (scrolledAwayRef.current) setAutoscroll(true);
-      scrolledAwayRef.current = false;
-    } else {
+    if (movedUp && distanceFromBottom > AT_BOTTOM_TOLERANCE_PX) {
       setAutoscroll(false);
       scrolledAwayRef.current = true;
+      if (isNearTop) void loadOlder();
+      return;
     }
 
-    if (isNearTop) {
-      void loadOlder();
-    } else if (isNearBottom && modeRef.current === 'historical') {
+    if (!isNearBottom) {
+      scrolledAwayRef.current = true;
+      return;
+    }
+
+    if (modeRef.current === 'historical') {
       void loadNewer();
+    } else if (movedDown && scrolledAwayRef.current) {
+      setAutoscroll(true);
+      scrolledAwayRef.current = false;
     }
   }, [loadOlder, loadNewer]);
 
@@ -585,6 +630,17 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     })();
   }, [target, resetWindowState]);
 
+  const changeAutoscroll = useCallback(
+    (value: boolean) => {
+      if (value && modeRef.current === 'historical') {
+        jumpToLatest();
+      } else {
+        setAutoscroll(value);
+      }
+    },
+    [jumpToLatest],
+  );
+
   const handlePauseToggle = useCallback(() => {
     const nowPaused = !pausedRef.current;
     pausedRef.current = nowPaused;
@@ -608,7 +664,7 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     lines,
     paused,
     autoscroll,
-    setAutoscroll,
+    setAutoscroll: changeAutoscroll,
     search,
     setSearch,
     error,

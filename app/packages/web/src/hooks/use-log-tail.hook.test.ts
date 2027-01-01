@@ -167,7 +167,7 @@ describe('useLogTail', () => {
       });
       expect(result.current.hasNewer).toBe(true);
       // The window's actual oldest-visible line (newer1, timestamp 1000) seeds the boundary.
-      expect(api.getOlder).toHaveBeenCalledWith('watchdog', 1000, 300);
+      expect(api.getOlder).toHaveBeenCalledWith('watchdog', 1000, 150);
     });
 
     it("should seed the first getOlder boundary from the initial snapshot's oldest line timestamp instead of Date.now()", async () => {
@@ -184,7 +184,7 @@ describe('useLogTail', () => {
       await waitFor(() => expect(api.getOlder).toHaveBeenCalled());
       // Seeded from the snapshot's real line timestamp, not a Date.now() fallback that would
       // re-fetch (and duplicate) lines already present in the initial snapshot.
-      expect(api.getOlder).toHaveBeenCalledWith('watchdog', 12345, 300);
+      expect(api.getOlder).toHaveBeenCalledWith('watchdog', 12345, 150);
     });
 
     // @spec APP-LOGS-ENGINE-008
@@ -274,7 +274,7 @@ describe('useLogTail', () => {
       // current newest-visible line — here, the original snapshot's 'a'
       // line, which already carries a real CloudWatch timestamp/eventId —
       // rather than a value pinned once at historical-mode entry.
-      expect(api.getNewer).toHaveBeenCalledWith('watchdog', aLine.timestamp, 300, [aLine.eventId]);
+      expect(api.getNewer).toHaveBeenCalledWith('watchdog', aLine.timestamp, 150, [aLine.eventId]);
       // Forward paging alone does not switch the mode back to 'live' — only jumpToLatest does.
       expect(result.current.mode).toBe('historical');
     });
@@ -310,7 +310,7 @@ describe('useLogTail', () => {
       // Second call's boundary/exclusion is derived fresh from page1's line
       // (now the window's newest-visible line) — not carried forward as a
       // scalar from the first call's result.
-      expect(api.getNewer).toHaveBeenNthCalledWith(2, 'watchdog', page1Line.timestamp, 300, [page1Line.eventId]);
+      expect(api.getNewer).toHaveBeenNthCalledWith(2, 'watchdog', page1Line.timestamp, 150, [page1Line.eventId]);
     });
 
     // @spec APP-LOGS-ENGINE-013
@@ -480,6 +480,118 @@ describe('useLogTail', () => {
       expect(afterTimestamp).not.toBeGreaterThan(1300);
       expect(afterTimestamp).toBeLessThan(999_000);
     });
+  });
+});
+
+describe('useLogTail — who moved the scroll position', () => {
+  /** Height shared by every geometry in this block; the bottom of the list is at `scrollHeight - CLIENT_HEIGHT`. */
+  const CLIENT_HEIGHT = 400;
+
+  /** Mounts the hook on a one-line snapshot and returns it with a `scrollTo` that moves the box and fires the event. */
+  async function mountTail(api: LogTailApi) {
+    const hook = renderHook(() => useLogTail('watchdog', api));
+    await waitFor(() => expect(hook.result.current.lines).toHaveLength(1));
+    const scrollTo = (scrollTop: number, scrollHeight = 1000): void => {
+      setScrollPosition(hook.result.current.boxRef, {
+        scrollTop,
+        scrollHeight,
+        clientHeight: CLIENT_HEIGHT,
+      });
+      act(() => hook.result.current.handleScroll());
+    };
+    return { ...hook, scrollTo };
+  }
+
+  /** An API double with a one-line snapshot and one older page. */
+  function makeTailApi(): LogTailApi {
+    return makeApi({
+      get: vi.fn().mockResolvedValue({ lines: [line('a', 1000)] }),
+      getOlder: vi.fn().mockResolvedValue({ lines: [line('older', 500)], atOldest: false }),
+    });
+  }
+
+  // @spec APP-LOGS-ENGINE-015
+  it('should turn autoscroll off for an upward scroll smaller than the bottom threshold', async () => {
+    const { result, scrollTo } = await mountTail(makeTailApi());
+    scrollTo(600);
+    scrollTo(595);
+    expect(result.current.autoscroll).toBe(false);
+  });
+
+  // @spec APP-LOGS-ENGINE-015
+  it('should turn autoscroll back on when the operator scrolls back down near the bottom', async () => {
+    const { result, scrollTo } = await mountTail(makeTailApi());
+    scrollTo(600);
+    scrollTo(300);
+    scrollTo(580);
+    expect(result.current.autoscroll).toBe(true);
+  });
+
+  // @spec APP-LOGS-ENGINE-015
+  it('should leave autoscroll off when the operator reaches the bottom in historical mode', async () => {
+    const { result, scrollTo } = await mountTail(makeTailApi());
+    scrollTo(600);
+    scrollTo(0);
+    await waitFor(() => expect(result.current.mode).toBe('historical'));
+    scrollTo(600);
+    expect(result.current.autoscroll).toBe(false);
+  });
+
+  // @spec APP-LOGS-ENGINE-020
+  it('should keep autoscroll on when new lines move the bottom away without an upward scroll', async () => {
+    const { result, scrollTo } = await mountTail(makeTailApi());
+    scrollTo(600);
+    scrollTo(600, 1500);
+    expect(result.current.autoscroll).toBe(true);
+  });
+
+  // @spec APP-LOGS-ENGINE-020
+  it('should not request an older page when following a log that has only just overflowed', async () => {
+    const api = makeTailApi();
+    const { result, scrollTo } = await mountTail(api);
+    scrollTo(12, CLIENT_HEIGHT + 12);
+    expect(api.getOlder).not.toHaveBeenCalled();
+    expect(result.current.mode).toBe('live');
+  });
+
+  // @spec APP-LOGS-ENGINE-020
+  it('should not request an older page when cleared lines collapse the scroll position to zero', async () => {
+    const api = makeTailApi();
+    const { result, scrollTo } = await mountTail(api);
+    scrollTo(600);
+    scrollTo(0, CLIENT_HEIGHT);
+    expect(api.getOlder).not.toHaveBeenCalled();
+    expect(result.current.autoscroll).toBe(true);
+  });
+
+  // @spec APP-LOGS-ENGINE-021
+  it('should evict no more than half a full window when an older page is prepended', async () => {
+    const api = makeApi({
+      get: vi.fn().mockResolvedValue({ lines: Array.from({ length: 300 }, (_, i) => line(`l-${i}`, 10_000 + i)) }),
+      getOlder: vi.fn().mockImplementation(async (_target: string, before: number, limit = 300) => ({
+        lines: Array.from({ length: limit }, (_, i) => line(`o-${i}`, before - limit + i)),
+        atOldest: false,
+      })),
+    });
+    const { result } = renderHook(() => useLogTail('watchdog', api));
+    await waitFor(() => expect(result.current.lines).toHaveLength(300));
+    setScrollPosition(result.current.boxRef, { scrollTop: 0, scrollHeight: 1000, clientHeight: CLIENT_HEIGHT });
+    act(() => result.current.handleScroll());
+    await waitFor(() => expect(result.current.lines[0]!.text).toBe('o-0'));
+    expect(result.current.lines.filter((l) => l.text.startsWith('l-'))).toHaveLength(150);
+  });
+
+  // @spec APP-LOGS-ENGINE-022
+  it('should jump to latest when autoscroll is turned on in historical mode', async () => {
+    const api = makeTailApi();
+    const { result, scrollTo } = await mountTail(api);
+    scrollTo(600);
+    scrollTo(0);
+    await waitFor(() => expect(result.current.mode).toBe('historical'));
+    act(() => result.current.setAutoscroll(true));
+    expect(result.current.mode).toBe('live');
+    expect(result.current.autoscroll).toBe(true);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
   });
 });
 
