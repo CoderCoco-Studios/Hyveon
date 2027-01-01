@@ -593,6 +593,40 @@ describe('useLogTail — who moved the scroll position', () => {
     expect(result.current.autoscroll).toBe(true);
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
   });
+
+  // @spec APP-LOGS-ENGINE-013
+  it('should keep a live line that arrives while the latest snapshot is loading, without duplicating it', async () => {
+    let push!: (chunk: LogEventLine) => void;
+    const snapshot = deferred<{ lines: LogEventLine[] }>();
+    const api = makeApi({
+      get: vi
+        .fn()
+        .mockResolvedValueOnce({ lines: [line('a', 1000)] })
+        .mockReturnValueOnce(snapshot.promise),
+      getOlder: vi.fn().mockResolvedValue({ lines: [line('older', 500)], atOldest: false }),
+      stream: vi.fn().mockImplementation(
+        toStreamHandleMock(async function* () {
+          while (true) {
+            yield await new Promise<LogEventLine>((resolve) => {
+              push = resolve;
+            });
+          }
+        }),
+      ),
+    });
+    const { result, scrollTo } = await mountTail(api);
+    await waitFor(() => expect(api.stream).toHaveBeenCalled());
+    scrollTo(600);
+    scrollTo(0);
+    await waitFor(() => expect(result.current.lines).toHaveLength(2));
+    act(() => result.current.setAutoscroll(true));
+
+    await act(async () => push(line('in both', 2000)));
+    await act(async () => push(line('only live', 3000)));
+    await act(async () => snapshot.resolve({ lines: [line('a', 1000), line('in both', 2000)] }));
+
+    expect(result.current.lines.map((l) => l.text)).toEqual(['a', 'in both', 'only live']);
+  });
 });
 
 describe('useLogTail — live-line identity, age, and newest-history state', () => {

@@ -11,11 +11,11 @@ test.describe('log viewer autoscroll', () => {
     await stubApis(page);
     await installLiveLambdaLogs(page, 5);
     await infraLogs.goto();
-    await expect(infraLogs.logLine('seed 4')).toBeVisible();
+    await expect(infraLogs.logLine('watchdog seed 4')).toBeVisible();
 
     await emitLiveLines(page, 60);
 
-    await expect(infraLogs.logLine('live 59')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog live 59')).toBeInViewport();
     await expect(infraLogs.historicalBadge()).toBeHidden();
     await expect(infraLogs.autoscrollCheckbox()).toBeChecked();
   });
@@ -25,13 +25,13 @@ test.describe('log viewer autoscroll', () => {
     await stubApis(page);
     await installLiveLambdaLogs(page, 200);
     await infraLogs.goto();
-    await expect(infraLogs.logLine('seed 199')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog seed 199')).toBeInViewport();
 
     await infraLogs.selectFunction('health-check');
-    await expect(infraLogs.logLine('seed 199')).toBeInViewport();
+    await expect(infraLogs.logLine('health-check seed 199')).toBeInViewport();
     await emitLiveLines(page, 5);
 
-    await expect(infraLogs.logLine('live 4')).toBeInViewport();
+    await expect(infraLogs.logLine('health-check live 4')).toBeInViewport();
     await expect(infraLogs.historicalBadge()).toBeHidden();
   });
 
@@ -40,7 +40,7 @@ test.describe('log viewer autoscroll', () => {
     await stubApis(page);
     await installLiveLambdaLogs(page, 200);
     await infraLogs.goto();
-    await expect(infraLogs.logLine('seed 199')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog seed 199')).toBeInViewport();
 
     await infraLogs.wheel(-10);
     await expect(infraLogs.autoscrollCheckbox()).not.toBeChecked();
@@ -54,14 +54,14 @@ test.describe('log viewer autoscroll', () => {
     await stubApis(page);
     await installLiveLambdaLogs(page, 300);
     await infraLogs.goto();
-    await expect(infraLogs.logLine('seed 299')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog seed 299')).toBeInViewport();
 
     await infraLogs.scrollToTop();
     await expect(infraLogs.historicalBadge()).toBeVisible();
     await expect(infraLogs.logLine('older 999999')).toBeAttached();
 
-    // `seed 0` was the first line in the box, so it stays within one row height of the top edge.
-    const offset = await infraLogs.lineOffset('seed 0');
+    // `watchdog seed 0` was the first line in the box, so it stays within one row height of the top edge.
+    const offset = await infraLogs.lineOffset('watchdog seed 0');
     expect(offset).toBeGreaterThanOrEqual(0);
     expect(offset).toBeLessThan(24);
   });
@@ -71,15 +71,15 @@ test.describe('log viewer autoscroll', () => {
     await stubApis(page);
     await installLiveLambdaLogs(page, 200);
     await infraLogs.goto();
-    await expect(infraLogs.logLine('seed 199')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog seed 199')).toBeInViewport();
     await infraLogs.scrollToTop();
     await expect(infraLogs.historicalBadge()).toBeVisible();
 
     await infraLogs.autoscrollCheckbox().check();
     await expect(infraLogs.historicalBadge()).toBeHidden();
-    await expect(infraLogs.logLine('seed 199')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog seed 199')).toBeInViewport();
     await emitLiveLines(page, 5);
 
-    await expect(infraLogs.logLine('live 4')).toBeInViewport();
+    await expect(infraLogs.logLine('watchdog live 4')).toBeInViewport();
   });
 });

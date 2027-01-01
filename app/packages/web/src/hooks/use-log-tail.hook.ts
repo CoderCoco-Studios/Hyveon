@@ -598,6 +598,7 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
    * this fresh snapshot. Buffered live lines are deliberately discarded, not
    * flushed — "Jump to latest" means a fresh look at the present, not a
    * splice of whatever accumulated while historical.
+   * Live lines that arrive while the snapshot is loading are kept after it.
    */
   const jumpToLatest = useCallback(() => {
     windowGenerationRef.current += 1;
@@ -614,11 +615,16 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
     }
 
     setJumpingToLatest(true);
+    const firstArrivalId = nextLogLineId;
     void (async () => {
       try {
         const data = await apiRef.current.get(target);
         if (windowGenerationRef.current !== generation) return;
-        setLines(data.lines.slice(-WINDOW_SIZE).map((l) => toLogLine(l)));
+        const snapshotIds = new Set(data.lines.map((l) => l.eventId));
+        setLines((prev) => {
+          const arrivals = prev.filter((l) => l.live && l.id >= firstArrivalId && !snapshotIds.has(l.eventId));
+          return [...data.lines.map((l) => toLogLine(l)), ...arrivals].slice(-WINDOW_SIZE);
+        });
         oldestTimestampRef.current = data.lines[0]?.timestamp ?? null;
       } catch (err) {
         if (windowGenerationRef.current !== generation) return;

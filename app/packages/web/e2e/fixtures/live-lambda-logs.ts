@@ -12,7 +12,7 @@ declare global {
  * drive real scrolling. Call it after `stubApis` and before navigating.
  *
  * @param page - The page under test.
- * @param snapshotSize - How many `seed N` lines the recent snapshot returns.
+ * @param snapshotSize - How many `<function> seed N` lines each function's recent snapshot returns.
  */
 export async function installLiveLambdaLogs(page: Page, snapshotSize: number): Promise<void> {
   await page.addInitScript((size: number) => {
@@ -25,11 +25,11 @@ export async function installLiveLambdaLogs(page: Page, snapshotSize: number): P
     let deliver: (message: string) => void = () => {};
     window.__e2eEmitLogLine = (message) => deliver(message);
 
-    const openStream = () => {
+    const openStream = (functionKey: string) => {
       const queue: ReturnType<typeof toLine>[] = [];
       let wake: () => void = () => {};
       deliver = (message) => {
-        queue.push(toLine(message, Date.now()));
+        queue.push(toLine(`${functionKey} ${message}`, Date.now()));
         wake();
       };
       const handle = {
@@ -39,7 +39,7 @@ export async function installLiveLambdaLogs(page: Page, snapshotSize: number): P
               wake = resolve;
             });
           }
-          return { done: false as const, value: queue.shift() };
+          return { done: false as const, value: queue.shift()! };
         },
         cancel: () => {},
         [Symbol.asyncIterator]: () => handle,
@@ -47,18 +47,18 @@ export async function installLiveLambdaLogs(page: Page, snapshotSize: number): P
       return handle;
     };
 
-    const bridge = (window as unknown as { hyveon: { logs: Record<string, unknown> } }).hyveon;
-    bridge.logs['lambda'] = {
-      get: async (functionKey: string) => {
+    if (!window.hyveon) throw new Error('Call stubApis before installLiveLambdaLogs.');
+    window.hyveon.logs.lambda = {
+      get: async (functionKey) => {
         // Long enough for the browser to paint the emptied list, as a real CloudWatch call is.
         await new Promise((resolve) => setTimeout(resolve, 100));
         return {
           functionKey,
-          lines: Array.from({ length: size }, (_, i) => toLine(`seed ${i}`, FIRST_SEED_TIMESTAMP + i)),
+          lines: Array.from({ length: size }, (_, i) => toLine(`${functionKey} seed ${i}`, FIRST_SEED_TIMESTAMP + i)),
         };
       },
       stream: openStream,
-      getOlder: async (_functionKey: string, before: number, limit: number) => ({
+      getOlder: async (_functionKey, before, limit = 150) => ({
         lines: Array.from({ length: limit }, (_, i) => {
           const timestamp = before - limit + i;
           return toLine(`older ${timestamp}`, timestamp);
@@ -71,7 +71,7 @@ export async function installLiveLambdaLogs(page: Page, snapshotSize: number): P
 }
 
 /**
- * Delivers `count` live lines, `live 0` onwards, one animation frame apart so each one renders and scrolls by itself.
+ * Delivers `count` live lines, `<function> live 0` onwards for the function being tailed, one animation frame apart so each one renders and scrolls by itself.
  *
  * @param page - The page under test.
  * @param count - How many lines to deliver.
