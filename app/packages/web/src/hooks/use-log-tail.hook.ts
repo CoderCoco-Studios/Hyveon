@@ -447,7 +447,9 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
         const topRow = box?.firstElementChild;
         prependAnchorRef.current = box && topRow ? { row: topRow, offset: offsetWithin(box, topRow) } : null;
         setLines((prev) => {
-          const merged = [...older, ...prev];
+          // A live line can arrive late. Sorting first means only the newest lines are evicted, so forward paging,
+          // which resumes after the newest loaded timestamp, fetches every one of them again.
+          const merged = [...older, ...prev].sort((a, b) => a.timestamp - b.timestamp);
           return merged.length > WINDOW_SIZE ? merged.slice(0, WINDOW_SIZE) : merged;
         });
       }

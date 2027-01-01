@@ -617,6 +617,34 @@ describe('useLogTail — who moved the scroll position', () => {
     expect(api.getNewer).toHaveBeenCalledWith('watchdog', 2000, 150, [newest.eventId]);
   });
 
+  // @spec APP-LOGS-ENGINE-008, APP-LOGS-ENGINE-010
+  it('should evict the newest lines first when an older page is prepended to a window holding late lines', async () => {
+    const late = Array.from({ length: 298 }, (_, i) => line(`late-${1500 + i}`, 1500 + i));
+    const older = Array.from({ length: 150 }, (_, i) => line(`older-${i}`, i));
+    const api = makeApi({
+      get: vi.fn().mockResolvedValue({ lines: [line('first', 1000), line('newest', 3000)] }),
+      getOlder: vi.fn().mockResolvedValue({ lines: older, atOldest: false }),
+      stream: vi.fn().mockImplementation(
+        toStreamHandleMock(async function* () {
+          yield* late;
+        }),
+      ),
+    });
+    const { result } = renderHook(() => useLogTail('watchdog', api));
+    await waitFor(() => expect(result.current.lines).toHaveLength(300));
+    const geometry = { scrollHeight: 1000, clientHeight: CLIENT_HEIGHT };
+    setScrollPosition(result.current.boxRef, { scrollTop: 0, ...geometry });
+    act(() => result.current.handleScroll());
+    await waitFor(() => expect(result.current.lines[0]?.text).toBe('older-0'));
+
+    expect(result.current.lines.map((l) => l.timestamp)).not.toContain(3000);
+    expect(result.current.lines.at(-1)?.timestamp).toBe(1648);
+
+    setScrollPosition(result.current.boxRef, { scrollTop: 600, ...geometry });
+    act(() => result.current.handleScroll());
+    expect(api.getNewer).toHaveBeenCalledWith('watchdog', 1648, 150, [late[148]?.eventId]);
+  });
+
   // @spec APP-LOGS-ENGINE-013
   it('should keep a live line that arrives while the latest snapshot is loading, without duplicating it', async () => {
     let push!: (chunk: LogEventLine) => void;
