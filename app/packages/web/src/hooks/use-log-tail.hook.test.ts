@@ -594,6 +594,29 @@ describe('useLogTail — who moved the scroll position', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
   });
 
+  // @spec APP-LOGS-ENGINE-010
+  it('should page forward from the newest loaded timestamp when the last line arrived out of order', async () => {
+    const newest = line('newest', 2000);
+    const api = makeApi({
+      get: vi.fn().mockResolvedValue({ lines: [newest] }),
+      getOlder: vi.fn().mockResolvedValue({ lines: [line('older', 500)], atOldest: false }),
+      stream: vi.fn().mockImplementation(
+        toStreamHandleMock(async function* () {
+          yield line('late', 1500);
+        }),
+      ),
+    });
+    const { result } = renderHook(() => useLogTail('watchdog', api));
+    await waitFor(() => expect(result.current.lines.map((l) => l.text)).toEqual(['newest', 'late']));
+    const geometry = { scrollHeight: 1000, clientHeight: CLIENT_HEIGHT };
+    setScrollPosition(result.current.boxRef, { scrollTop: 0, ...geometry });
+    act(() => result.current.handleScroll());
+    await waitFor(() => expect(result.current.loadingOlder).toBe(false));
+    setScrollPosition(result.current.boxRef, { scrollTop: 600, ...geometry });
+    act(() => result.current.handleScroll());
+    expect(api.getNewer).toHaveBeenCalledWith('watchdog', 2000, 150, [newest.eventId]);
+  });
+
   // @spec APP-LOGS-ENGINE-013
   it('should keep a live line that arrives while the latest snapshot is loading, without duplicating it', async () => {
     let push!: (chunk: LogEventLine) => void;

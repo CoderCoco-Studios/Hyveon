@@ -471,7 +471,8 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
    * which would open an unbridged temporal gap in the displayed log stream.
    *
    * @remarks
-   * The cursor is the newest loaded line's `timestamp` (every loaded line carries one) and `excludeEventIds` is the
+   * The cursor is the newest loaded `timestamp`, which need not be the last line's because a live line can arrive
+   * late, and `excludeEventIds` is the
    * `eventId` of every loaded line at that same timestamp (mirroring {@link LogsService.fetchAcrossStreams}'s
    * multiset exclusion). An empty window falls back to {@link liveInterruptedAtRef} with an empty exclude list.
    *
@@ -479,14 +480,12 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
    */
   const deriveForwardCursor = useCallback((): { after: number; excludeEventIds: string[] } => {
     const current = linesRef.current;
-    const boundary = current[current.length - 1];
-    if (boundary?.timestamp !== undefined) {
-      const boundaryTimestamp = boundary.timestamp;
+    if (current.length > 0) {
+      const after = Math.max(...current.map((line) => line.timestamp));
       const excludeEventIds = current
-        .filter((line) => line.timestamp === boundaryTimestamp)
-        .map((line) => line.eventId)
-        .filter((id): id is string => id !== undefined);
-      return { after: boundaryTimestamp, excludeEventIds };
+        .filter((line) => line.timestamp === after)
+        .map((line) => line.eventId);
+      return { after, excludeEventIds };
     }
     return { after: liveInterruptedAtRef.current ?? Date.now(), excludeEventIds: [] };
   }, []);
