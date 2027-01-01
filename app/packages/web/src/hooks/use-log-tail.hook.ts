@@ -447,9 +447,14 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
         const topRow = box?.firstElementChild;
         prependAnchorRef.current = box && topRow ? { row: topRow, offset: offsetWithin(box, topRow) } : null;
         setLines((prev) => {
-          // A live line can arrive late. Sorting first means only the newest lines are evicted, so forward paging,
-          // which resumes after the newest loaded timestamp, fetches every one of them again.
-          const merged = [...older, ...prev].sort((a, b) => a.timestamp - b.timestamp);
+          // A live line can arrive late. Sorting the loaded lines means only the newest are evicted, so forward paging,
+          // which resumes after the newest loaded timestamp, fetches every one of them again. The page stays on top
+          // because its first line is the next backward boundary, and it can hold a late line that is already loaded.
+          const loadedIds = new Set(prev.map((l) => l.eventId));
+          const merged = [
+            ...older.filter((l) => !loadedIds.has(l.eventId)),
+            ...[...prev].sort((a, b) => a.timestamp - b.timestamp),
+          ];
           return merged.length > WINDOW_SIZE ? merged.slice(0, WINDOW_SIZE) : merged;
         });
       }
@@ -474,8 +479,7 @@ export function useLogTail(target: string, api: LogTailApi): UseLogTailResult {
    *
    * @remarks
    * The cursor is the newest loaded `timestamp`, which need not be the last line's because a live line can arrive
-   * late, and `excludeEventIds` is the
-   * `eventId` of every loaded line at that same timestamp (mirroring {@link LogsService.fetchAcrossStreams}'s
+   * late, and `excludeEventIds` is the `eventId` of every loaded line at that same timestamp (mirroring {@link LogsService.fetchAcrossStreams}'s
    * multiset exclusion). An empty window falls back to {@link liveInterruptedAtRef} with an empty exclude list.
    *
    * @returns The `afterTimestamp`/`excludeEventIds` pair for the next `getNewer` call.

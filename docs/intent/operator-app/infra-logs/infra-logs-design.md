@@ -137,7 +137,8 @@ Both fall back to `NO_HYVEON_LOG_TAIL_API` when the bridge is absent (`use-log-t
 
 `WINDOW_SIZE = 300` bounds the loaded window in both directions (`:7-16`): live appends evict from the top, `loadOlder` prepends and evicts from the bottom (`:413-416`), `loadNewer` appends and evicts from the top (`:485-488`).
 Backward and forward pages are `PAGE_SIZE = 150` lines, half the window, so a page never evicts the lines the operator is reading.
-A live line can arrive after one with a newer timestamp, so `loadOlder` orders the window by timestamp before evicting; every evicted line is then at or after the newest loaded timestamp, where forward paging resumes.
+A live line can arrive after one with a newer timestamp, so `loadOlder` orders the loaded lines by timestamp before evicting; every evicted line is then at or after the newest loaded timestamp, where forward paging resumes.
+The page itself stays on top, because its first line is the next backward boundary: a late line sorted above it would make the next page skip the lines between them. A late line that the page also contains is not added twice.
 
 ### Scroll handling
 
