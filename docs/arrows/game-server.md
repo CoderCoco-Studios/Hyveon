@@ -118,11 +118,11 @@ Shared model, validator and write path are implemented and tested; every active 
 | Ports, Visibility and ICMP | `GAME-PORT-001` to `GAME-PORT-016` (no `-007`) | 15 | 0 | 0 |
 | Pinned Hostname | `GAME-HOST-001` to `GAME-HOST-016` | 16 | 0 | 0 |
 | Write Path | `GAME-WRITE-001` to `GAME-WRITE-014` | 14 | 0 | 0 |
-| IPC Surface and Games Pages | `GAME-IPC-001` to `GAME-IPC-010` | 10 | 0 | 0 |
+| IPC Surface and Games Pages | `GAME-IPC-001` to `GAME-IPC-011` | 11 | 0 | 0 |
 | Add-Game Wizard Flow | `GAME-WIZ-001` to `GAME-WIZ-006` | 6 | 0 | 0 |
 | Draft Persistence | `GAME-DRAFT-001` to `GAME-DRAFT-014` | 14 | 0 | 0 |
 
-**Summary:** 137 of 137 active specs implemented; 0 deferred; 0 gaps.
+**Summary:** 138 of 138 active specs implemented; 0 deferred; 0 gaps.
 
 ## Key Findings
 
@@ -139,7 +139,7 @@ Shared model, validator and write path are implemented and tested; every active 
 Spec IDs cite the open (`[ ]`) gap specs in `docs/intent/game-server/game-server-specs.md`; items with no matching gap spec carry none. Every spec is implemented, so none remain open.
 
 ### Must Fix
-1. Decide which release removes the `@deprecated` `normalizeGameServer` compatibility and whether `pinnedHostname` joins the drift field set (findings 1, 2; design Deferred 2 and 3).
+1. Decide which release removes the `@deprecated` `normalizeGameServer` compatibility (finding 1; design Deferred 2).
 
 ### Should Fix
 2. Add tests for `updateStepIndex` at service and controller level (finding 5).

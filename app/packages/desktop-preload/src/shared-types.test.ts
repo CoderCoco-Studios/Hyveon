@@ -46,6 +46,7 @@ export type SharedTypeContract = [
   Assert<Equal<Preload.DriftKind, Shared.DriftKind>>,
   Assert<Equal<Preload.DriftChangedField, Shared.DriftChangedField>>,
   Assert<Equal<Preload.DriftEntry, Shared.DriftEntry>>,
+  Assert<Equal<Preload.DriftEnvironmentChange, Shared.DriftEnvironmentChange>>,
   Assert<Equal<Preload.DriftReport, Shared.DriftReport>>,
   Assert<Equal<Preload.AuditAction, Shared.AuditAction>>,
   Assert<Equal<Preload.AuditEntry, Shared.AuditEntry>>,

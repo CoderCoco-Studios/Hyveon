@@ -1,4 +1,4 @@
-import type { DriftKind, DriftChangedField } from './drift.js';
+import type { DriftEntry } from './drift.js';
 
 /**
  * Per-game container configuration shape. `DeploymentConfig.gameServers`
@@ -427,5 +427,5 @@ export interface GameListEntry {
    * of kind — but only a `'config_drift'` kind carries new information the
    * `declared`/`deployed` flags above can't already express.
    */
-  drift?: { kind: DriftKind; changedFields?: DriftChangedField[] };
+  drift?: Omit<DriftEntry, 'game'>;
 }

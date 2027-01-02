@@ -60,7 +60,7 @@ Exactly one chip per game.
 | Chip | Meaning | Cause |
 |---|---|---|
 | **In sync** (green) | Declared in the configuration object *and* present in the last-applied Pulumi stack outputs, with matching config | Normal, healthy |
-| **Config drift** (amber) | Declared and applied, but one or more fields (image, CPU, memory, ports, volumes) differ between the declared config and what was last applied | You edited the game after the last apply |
+| **Config drift** (amber) | Declared and applied, but one or more configuration fields differ between the declared config and what was last applied | You edited the game after the last apply |
 | **Pending deploy** (amber) | Declared in the configuration object, not yet in the applied outputs | You added or changed it but have not applied yet |
 | **Undeclared** (red) | In the applied outputs, but **no longer in the configuration object** | You removed it from the configuration object but have not applied the removal |
 
@@ -70,13 +70,7 @@ exist and can still be started — but there is no declaration for it any more.
 The usual cause is having pressed **Remove game** without running a plan/apply
 afterwards.
 
-**"Config drift" compares against the last-applied Pulumi stack snapshot, not
-live AWS state.** It flags "this field was edited since the last apply", not
-"someone changed the running task out-of-band from the AWS console" — the app
-never reads live ECS/EFS state for this comparison. Hover the chip's tooltip
-to see which fields changed; running a plan/apply from
-[Infrastructure](/app/iac) resolves it the same way it resolves **Pending
-deploy**.
+**"Config drift" compares against the last-applied Pulumi stack snapshot, not live AWS state.** It flags "this field was edited since the last apply", not "someone changed the running task out-of-band from the AWS console" — the app never reads live ECS/EFS state for this comparison. Hover the chip's tooltip to see which fields changed, or open the game for the old and new value of each changed environment variable; running a plan/apply from [Infrastructure](/app/iac) resolves it the same way it resolves **Pending deploy**.
 
 Because there is no declaration, an undeclared row has no config to show: its
 Image, Ports, CPU and Memory columns are all `—`. Applying a plan is what
@@ -495,10 +489,11 @@ The header carries the game name, a **Files** link to the [in-app file browser](
 **Edit** and **Remove game** buttons. Clicking **Edit** swaps both buttons
 out for a single **Cancel** button for the duration of the edit; **Cancel**
 discards the in-progress edit and swaps **Edit**/**Remove game** back in,
-without prompting for confirmation. A successful save returns to the read-only view and shows a **Game saved** toast that repeats the pending-changes scope: only image, CPU, memory, ports and volumes changes appear as pending changes, while edits to environment, command, HTTPS, health check or pinned hostname still apply on the next apply. Below that:
+without prompting for confirmation. A successful save returns to the read-only view and shows a **Game saved** toast. Below that:
 
 | Card | Contents | Shown |
 |---|---|---|
+| **Pending changes** | Every field that differs from the last apply, plus the old and new value of each changed environment variable, with a link to Infrastructure | Only while the game has config drift |
 | **Container** | Image, CPU, Memory, HTTPS (`Enabled` / `Disabled`) | Always |
 | **Web port** | The web port the Caddy sidecar proxies to, with a note that it is served publicly on 443 and not directly reachable | HTTPS games with a web port |
 | **Ports** | Container port (or ICMP type, for an `icmp` row), protocol and visibility per row. Titled **Additional ports** on an HTTPS game | Always, except an HTTPS game with no additional ports |

@@ -1,92 +1,114 @@
 import { Injectable } from '@nestjs/common';
-import type { DriftChangedField, DriftEntry, DriftReport, GameServer, StackOutputs } from '@hyveon/shared';
+import type {
+  DriftChangedField,
+  DriftEntry,
+  DriftEnvironmentChange,
+  DriftReport,
+  GameServer,
+  StackOutputs,
+} from '@hyveon/shared';
 import { logger } from '../logger.js';
 import { ConfigService } from './ConfigService.js';
 import { DeploymentConfigService } from './DeploymentConfigService.js';
 import { errMessage, normalizeGameServer } from '@hyveon/shared';
 
-/**
- * Config fields compared for a `'config_drift'` finding, paired with the
- * accessor used to pull that field off a declared/applied `GameServer`-shaped
- * object. Order here determines the order `changedFields` is reported in.
- */
-const COMPARED_FIELDS: { field: DriftChangedField; get: (g: Omit<GameServer, 'name'>) => unknown }[] = [
-  { field: 'image', get: (g) => g.image },
-  { field: 'cpu', get: (g) => g.cpu },
-  { field: 'memory', get: (g) => g.memory },
-  // `webPort` is folded into the `ports` finding (no separate DriftChangedField) as a marker entry.
-  { field: 'ports', get: (g) => (g.webPort === undefined ? g.ports : [...g.ports, { webPort: g.webPort }]) },
-  { field: 'volumes', get: (g) => g.volumes },
-];
+/** A game's configuration without its map key, as both the declared and the applied side hold it. */
+type ComparableGame = Omit<GameServer, 'name'>;
 
-/**
- * Deep-equality check via JSON serialization. Sufficient for the plain
- * JSON-ish `GameServer` field values (`string`, `number`, and arrays of
- * plain objects) compared here — no need for a general-purpose deep-equal.
- */
-function deepEqual(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+/** Fills in the documented `'raw'` default for an omitted `auth.type`, leaving a health check without `auth` as is. */
+function withDefaultAuthType(healthCheck: GameServer['healthCheck']): GameServer['healthCheck'] {
+  if (!healthCheck?.auth) return healthCheck;
+  return {
+    ...healthCheck,
+    auth: { ...healthCheck.auth, type: healthCheck.auth.type ?? 'raw' },
+  };
 }
 
+// @spec CONFIG-DRIFT-005, CONFIG-DRIFT-006, CONFIG-DRIFT-008
 /**
- * Deterministically stringifies a value for order-insensitive comparison,
- * recursively sorting object keys so that two objects differing only in key
- * order (e.g. `{container, protocol}` vs `{protocol, container}`, as HCL/JSON
- * key order isn't guaranteed to be stable) produce identical strings. Arrays
- * preserve their element order — only object *key* order is canonicalized.
+ * Accessor for every field compared for a `'config_drift'` finding. Keyed by {@link DriftChangedField} so a config
+ * field without a comparison fails to compile. Key order is the order `changedFields` is reported in, and an omitted
+ * optional field, nested ones included, reads as its default.
+ */
+const COMPARED_FIELDS: Record<DriftChangedField, (game: ComparableGame) => unknown> = {
+  image: (game) => game.image,
+  cpu: (game) => game.cpu,
+  memory: (game) => game.memory,
+  // `webPort` is folded into the `ports` finding (no separate DriftChangedField) as a marker entry.
+  ports: (game) => [
+    ...game.ports.map((port) => ({ ...port, visibility: port.visibility ?? 'public' })),
+    ...(game.webPort === undefined ? [] : [{ webPort: game.webPort }]),
+  ],
+  volumes: (game) => game.volumes,
+  environment: (game) => game.environment ?? [],
+  command: (game) => game.command ?? [],
+  https: (game) => game.https ?? false,
+  healthCheck: (game) => withDefaultAuthType(game.healthCheck) ?? null,
+  pinnedHostname: (game) => game.pinnedHostname ?? null,
+  connect_message: (game) => game.connect_message ?? null,
+  file_seeds: (game) => (game.file_seeds ?? []).map((seed) => ({ ...seed, mode: seed.mode ?? '0644' })),
+};
+
+/** Array fields whose entry order has no meaning, so reordering them is not a change. */
+const UNORDERED_FIELDS: ReadonlySet<DriftChangedField> = new Set(['ports', 'volumes', 'environment']);
+
+/**
+ * Deterministically stringifies a value for comparison: object keys are sorted, and null or undefined members are
+ * skipped because the applied snapshot loses them on its way through Pulumi state. Arrays keep their element order.
  */
 function canonicalStringify(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map((entry) => canonicalStringify(entry)).join(',')}]`;
   }
   if (value !== null && typeof value === 'object') {
-    const keys = Object.keys(value as Record<string, unknown>).sort();
-    const entries = keys.map((key) => `${JSON.stringify(key)}:${canonicalStringify((value as Record<string, unknown>)[key])}`);
+    const entries = Object.entries(value)
+      .filter(([, member]) => member !== null && member !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, member]) => `${JSON.stringify(key)}:${canonicalStringify(member)}`);
     return `{${entries.join(',')}}`;
   }
   return JSON.stringify(value);
 }
 
-/**
- * The `'ports'` and `'volumes'` fields are JSON arrays whose element order can
- * shift between a `deployment-config.json` edit and the last-applied snapshot
- * (or vice versa) without the *set* of ports/volumes actually changing — e.g.
- * an operator reordering entries in the declared config. Comparison for these
- * two fields is therefore order-insensitive: array values are sorted by their
- * canonical (key-order-independent) string representation before the
- * equality check, so key-order-only differences within each entry (e.g. from
- * how the declared and applied sides independently serialize equivalent
- * JSON) don't falsely trigger drift. All other compared fields use `value`
- * as-is (order-sensitive, which is correct for scalars).
- */
-function normalizeForComparison(field: DriftChangedField, value: unknown): unknown {
-  if ((field === 'ports' || field === 'volumes') && Array.isArray(value)) {
-    return [...value].map((entry) => canonicalStringify(entry)).sort();
+/** Canonical form of one field's value, order-insensitive for {@link UNORDERED_FIELDS}. */
+function comparisonKey(field: DriftChangedField, value: unknown): string {
+  if (UNORDERED_FIELDS.has(field) && Array.isArray(value)) {
+    return JSON.stringify(value.map((entry) => canonicalStringify(entry)).sort());
   }
-  return value;
+  return canonicalStringify(value);
 }
 
 /**
- * Compares a declared game's config against its applied (last
- * successfully-applied) config and returns the list of {@link COMPARED_FIELDS}
- * that differ, in declaration order. Empty when the two configs match on
- * every compared field. `ports`/`volumes` comparisons are order-insensitive
- * — see {@link normalizeForComparison}.
+ * Compares a declared game's config against its applied (last successfully applied) config and returns the fields that
+ * differ, in {@link COMPARED_FIELDS} order. Empty when the two configs match.
  */
-function changedFields(
-  declared: Omit<GameServer, 'name'>,
-  applied: Omit<GameServer, 'name'>,
-): DriftChangedField[] {
+function changedFields(declared: ComparableGame, applied: ComparableGame): DriftChangedField[] {
   // Deprecated legacy shape: a snapshot applied before `webPort` existed still has `ports[0]` as the upstream.
   const declaredNormalised = normalizeGameServer(declared);
   const appliedNormalised = normalizeGameServer(applied);
-  return COMPARED_FIELDS.filter(
-    ({ field, get }) =>
-      !deepEqual(
-        normalizeForComparison(field, get(declaredNormalised)),
-        normalizeForComparison(field, get(appliedNormalised)),
-      ),
-  ).map(({ field }) => field);
+  return (Object.keys(COMPARED_FIELDS) as DriftChangedField[]).filter((field) => {
+    const get = COMPARED_FIELDS[field];
+    return comparisonKey(field, get(declaredNormalised)) !== comparisonKey(field, get(appliedNormalised));
+  });
+}
+
+// @spec CONFIG-DRIFT-010
+/**
+ * Lists the environment variables that were added, edited or removed since the last apply, with their values.
+ * Declared variables come first in declared order, then removed ones in applied order.
+ */
+function environmentChanges(declared: ComparableGame, applied: ComparableGame): DriftEnvironmentChange[] {
+  const declaredValues = new Map((declared.environment ?? []).map(({ name, value }) => [name, value]));
+  const appliedValues = new Map((applied.environment ?? []).map(({ name, value }) => [name, value]));
+  const names = new Set([...declaredValues.keys(), ...appliedValues.keys()]);
+
+  return [...names]
+    .filter((name) => declaredValues.get(name) !== appliedValues.get(name))
+    .map((name) => ({
+      name,
+      applied: appliedValues.get(name),
+      declared: declaredValues.get(name),
+    }));
 }
 
 // @spec CONFIG-DRIFT-003, CONFIG-DRIFT-004, CONFIG-DRIFT-005, CONFIG-DRIFT-006
@@ -102,10 +124,10 @@ function changedFields(
  * contract):
  *  - Declared but absent from `deployedNames` → `'pending_create'`.
  *  - Present in `deployedNames` but absent from `declared` → `'pending_delete'`.
- *  - Present in both `declared` and `applied`, with any of
- *    `image`/`cpu`/`memory`/`ports`/`volumes` differing → `'config_drift'`,
- *    with `changedFields` listing exactly which fields differ.
- *  - Present in both with every compared field matching → no entry (in
+ *  - Present in both `declared` and `applied`, with any config field
+ *    differing → `'config_drift'`, with `changedFields` listing exactly which
+ *    fields differ and `environmentChanges` the old and new variable values.
+ *  - Present in both with every field matching → no entry (in
  *    sync games are omitted from the report entirely).
  *
  * `applied` is `null` when the deployed stack has no `appliedGameServers`
@@ -144,7 +166,12 @@ export function computeDrift(
 
     const diffs = changedFields(game, appliedEntry);
     if (diffs.length > 0) {
-      entries.push({ game: game.name, kind: 'config_drift', changedFields: diffs });
+      entries.push({
+        game: game.name,
+        kind: 'config_drift',
+        changedFields: diffs,
+        ...(diffs.includes('environment') ? { environmentChanges: environmentChanges(game, appliedEntry) } : {}),
+      });
     }
   }
 

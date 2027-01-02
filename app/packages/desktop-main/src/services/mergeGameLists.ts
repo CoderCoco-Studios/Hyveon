@@ -59,8 +59,12 @@ export function mergeGameLists(
   return Array.from(entries.values());
 }
 
-/** Narrows a {@link DriftEntry} to the `kind`/`changedFields` shape `GameListEntry.drift` carries. */
+/** Narrows a {@link DriftEntry} to the shape `GameListEntry.drift` carries, without the redundant game name. */
 function toDrift(entry: DriftEntry | undefined): GameListEntry['drift'] {
   if (!entry) return undefined;
-  return { kind: entry.kind, changedFields: entry.changedFields };
+  return {
+    kind: entry.kind,
+    changedFields: entry.changedFields,
+    environmentChanges: entry.environmentChanges,
+  };
 }

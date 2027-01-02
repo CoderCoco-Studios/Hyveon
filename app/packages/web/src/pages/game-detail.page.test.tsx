@@ -253,26 +253,25 @@ describe('GameDetailPage', () => {
       expect(screen.queryByLabelText('Image')).toBeNull();
     });
 
-    // @spec CONFIG-DRIFT-008
-    it('should tell the operator after a save that edits to other fields do not show as pending changes', async () => {
+    // @spec GAME-IPC-011
+    it('should show an environment edit as a pending change right after the save', async () => {
       const user = userEvent.setup();
-      apiMock.updateGame.mockResolvedValue({ ok: true, games: [DECLARED_GAME, GHOST_GAME] });
+      const drift = {
+        kind: 'config_drift',
+        changedFields: ['environment'],
+        environmentChanges: [{ name: 'AUTOSAVE_INTERVAL', declared: '300' }],
+      };
+      apiMock.updateGame.mockResolvedValue({ ok: true, games: [{ ...DECLARED_GAME, drift }, GHOST_GAME] });
       renderDetailPage('minecraft');
       await screen.findByRole('heading', { name: 'Container' });
+      expect(screen.queryByRole('heading', { name: 'Pending changes' })).toBeNull();
 
       await user.click(screen.getByRole('button', { name: 'Edit' }));
       await user.click(await screen.findByRole('button', { name: 'Save changes' }));
 
-      await waitFor(() =>
-        expect(toastMock.success).toHaveBeenCalledWith(
-          'Game saved',
-          expect.objectContaining({
-            description: expect.stringMatching(
-              /Only image, CPU, memory, ports and volumes changes appear as pending changes.*environment, command, HTTPS, health check or pinned hostname.*next apply/,
-            ),
-          }),
-        ),
-      );
+      expect(await screen.findByRole('heading', { name: 'Pending changes' })).toBeInTheDocument();
+      expect(screen.getByRole('row', { name: 'AUTOSAVE_INTERVAL Not set 300' })).toBeInTheDocument();
+      expect(toastMock.success).toHaveBeenCalledWith('Game saved');
     });
 
     it('should expose the Remove confirmation dialog', async () => {
