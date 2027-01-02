@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { FolderOpen, Pencil } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -6,18 +6,14 @@ import { api, type GameListEntry, type GameWriteSuccess } from '../api.service.j
 import { GameStatusBadges } from '../components/game-status-badges.component.js';
 import { FolderUploadCard } from '../components/folder-upload/folder-upload-card.component.js';
 import { EditGameForm } from '../components/edit-game-form/edit-game-form.component.js';
+import { ConfigTable, type ConfigTableProps } from '../components/config-table.component.js';
 import { ErrorBanner } from '@/components/error-banner.component';
 import { PageHeader } from '../components/page-header.component.js';
 import { RemoveGameButton } from '../components/remove-game-button.component.js';
+import { PendingChangesCard } from '../components/pending-changes-card.component.js';
 import { PollingIndicator } from '../polling/polling-indicator.component.js';
 import { Button } from '@/components/ui/button.component';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.component';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table.component';
-
-/** Scope of the pending-changes banner, shown where edits to fields outside it happen. */
-const DRIFT_SCOPE_NOTE =
-  'Only image, CPU, memory, ports and volumes changes appear as pending changes. Edits to environment, command, HTTPS, ' +
-  'health check or pinned hostname still apply on the next apply.';
 
 /** A single labeled field in the "Container" overview grid. */
 function Field({ label, value }: { label: string; value: string }) {
@@ -31,21 +27,10 @@ function Field({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** One column of a {@link ConfigTableCard}: its header label and how to render a row's cell. */
-interface ConfigTableColumn<T> {
-  header: string;
-  className?: string;
-  cell: (row: T) => ReactNode;
-}
-
 /** Props for {@link ConfigTableCard}. */
-interface ConfigTableCardProps<T> {
+interface ConfigTableCardProps<T> extends ConfigTableProps<T> {
   /** Card title, rendered as a plain (unstyled) `<h3>` — matched by e2e/vitest specs via `getByRole('heading', ...)`. */
   title: string;
-  columns: ConfigTableColumn<T>[];
-  rows: T[];
-  /** Returns a stable React key for a row. */
-  rowKey: (row: T) => string;
 }
 
 /**
@@ -53,39 +38,20 @@ interface ConfigTableCardProps<T> {
  * Environment variables) — same title/table shape, different columns and
  * row data per section.
  */
-function ConfigTableCard<T>({ title, columns, rows, rowKey }: ConfigTableCardProps<T>) {
+function ConfigTableCard<T>({ title, ...table }: ConfigTableCardProps<T>) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {columns.map((column) => (
-                <TableHead key={column.header}>{column.header}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={rowKey(row)}>
-                {columns.map((column) => (
-                  <TableCell key={column.header} className={column.className}>
-                    {column.cell(row)}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <ConfigTable {...table} />
       </CardContent>
     </Card>
   );
 }
 
-// @spec GAME-IPC-007, GAME-IPC-010
+// @spec GAME-IPC-007, GAME-IPC-010, GAME-IPC-011
 /**
  * Game detail route (`/games/:name`) — read-only rendering of the full
  * declared configuration for a single game, sourced from the same merged
@@ -102,7 +68,8 @@ function ConfigTableCard<T>({ title, columns, rows, rowKey }: ConfigTableCardPro
  *   - Fully declared — `config` is present. Renders every declared field:
  *     image, CPU/memory, HTTPS flag, ports, volumes, environment variables
  *     (if any), file seeds (collapsed, if any), and the connect message (if
- *     set).
+ *     set), preceded by a {@link PendingChangesCard} while the config has
+ *     drifted from the last apply.
  *
  * Fully-declared entries also get an "Edit" toggle and a {@link
  * RemoveGameButton} in the header — both are hidden for ghost entries
@@ -139,11 +106,11 @@ export function GameDetailPage() {
   const entry = games?.find((g) => g.name === name);
   const config = entry?.config;
 
-  /** Applies a successful `EditGameForm` save, states the drift scope, and returns to the read-only view. */
+  /** Applies a successful `EditGameForm` save and returns to the read-only view. */
   function handleSaved(result: GameWriteSuccess) {
     setGames(result.games);
     setEditing(false);
-    toast.success('Game saved', { description: DRIFT_SCOPE_NOTE });
+    toast.success('Game saved');
   }
 
   return (
@@ -210,6 +177,13 @@ export function GameDetailPage() {
 
           {config && !editing && (
             <>
+              {entry.drift?.kind === 'config_drift' && (
+                <PendingChangesCard
+                  changedFields={entry.drift.changedFields}
+                  environmentChanges={entry.drift.environmentChanges}
+                />
+              )}
+
               {/* Container overview */}
               <Card>
                 <CardHeader>

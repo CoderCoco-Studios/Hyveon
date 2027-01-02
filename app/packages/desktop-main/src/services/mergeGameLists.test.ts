@@ -4,6 +4,16 @@ import { mergeGameLists } from './mergeGameLists.js';
 import { gameServer as buildGameServer } from '../testing/deployment-config.fixture.js';
 
 describe('mergeGameLists', () => {
+  // @spec CONFIG-DRIFT-010
+  it('should carry environment changes onto the drift finding', () => {
+    const environmentChanges = [{ name: 'AUTOSAVE_INTERVAL', declared: '300' }];
+    const drift: DriftEntry = { game: 'rust', kind: 'config_drift', changedFields: ['environment'], environmentChanges };
+
+    const [entry] = mergeGameLists([buildGameServer('rust')], ['rust'], [drift]);
+
+    expect(entry?.drift).toEqual({ kind: 'config_drift', changedFields: ['environment'], environmentChanges });
+  });
+
   it('should mark a game declared-only when it appears only in the deployment config', () => {
     const palworld = buildGameServer('palworld');
 

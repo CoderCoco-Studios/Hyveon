@@ -148,6 +148,7 @@ EARS requirements for the `GAME` prefix; design and rationale live in `docs/inte
 - [x] **GAME-IPC-008**: When the operator removes a declared game, the system shall require typing the exact game name to enable the confirm action, state that AWS resources stay live until the next plan/apply, and on success navigate back to the games list. (observed)
 - [x] **GAME-IPC-009**: If an upload into a game's volumes is in progress (`HelperSessionRegistry.hasUploadHolders`), then the `games.start` handler shall return `success: false` with a message naming the game and telling the operator to wait for or cancel the upload, without calling `EcsService.start`. (observed: `games.controller.ts:102-110`)
 - [x] **GAME-IPC-010**: While the game detail page has resolved its games-list entry, it shall show a Files link to that game's file-browser route `/games/{name}/files` beside the polling indicator. (observed: `game-detail.page.tsx:140-148`)
+- [x] **GAME-IPC-011**: While a declared game has `config_drift` and is not being edited, the game detail page shall show a Pending changes card that names every changed field, lists each changed environment variable with its last-applied and new value (marking one that is not set on either side), and links to the Infrastructure page.
 
 ## Add-Game Wizard Flow
 

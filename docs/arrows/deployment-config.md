@@ -5,7 +5,7 @@ The one stored document that says what should exist (`deployment-config.json`): 
 ## Status
 
 **MAPPED** — mapped 2026-10-30 (git SHA `5c55a380`), not yet audited.
-The S3-only, etag-guarded read/write path is solid and well tested; drift detection is narrower than the config it diffs (the banner and the game-detail save toast say so) and fails, rather than reporting every game pending delete, when the config read fails.
+The S3-only, etag-guarded read/write path is solid and well tested; drift detection covers every game field and fails, rather than reporting every game pending delete, when the config read fails.
 
 ## References
 
@@ -16,7 +16,7 @@ The S3-only, etag-guarded read/write path is solid and well tested; drift detect
 - `docs/intent/deployment-config/deployment-config-design.md`
 
 ### EARS
-- `docs/intent/deployment-config/deployment-config-specs.md` (82 specs)
+- `docs/intent/deployment-config/deployment-config-specs.md` (83 specs)
 
 ### Tests
 - cloud-aws: `app/packages/cloud-aws/src/AwsRemoteFileStore.test.ts`
@@ -83,18 +83,18 @@ The S3-only, etag-guarded read/write path is solid and well tested; drift detect
 | Rollback restore | `CONFIG-RESTORE-001` to `CONFIG-RESTORE-004` | 4 | 0 | 0 |
 | Settings IPC | `CONFIG-SET-001` to `CONFIG-SET-012` | 12 | 0 | 0 |
 | Settings form | `CONFIG-FORM-001` to `CONFIG-FORM-007` | 7 | 0 | 0 |
-| Drift detection | `CONFIG-DRIFT-001` to `CONFIG-DRIFT-009` | 9 | 0 | 0 |
+| Drift detection | `CONFIG-DRIFT-001` to `CONFIG-DRIFT-010` | 10 | 0 | 0 |
 | Pending-changes banner | `CONFIG-BANNER-001` to `CONFIG-BANNER-005` | 5 | 0 | 0 |
 | Rollback diff | `CONFIG-RBDIFF-001` to `CONFIG-RBDIFF-002` | 2 | 0 | 0 |
 
-**Summary:** 82 of 82 active specs implemented; 0 deferred; 0 gaps.
+**Summary:** 83 of 83 active specs implemented; 0 deferred; 0 gaps.
 
 ## Key Findings
 
 1. **S3 is the only source; unconfigured is a typed state, not a failure**: `fetchRawConfig` throws `ConfigurationNotConfiguredError` before any network call when no bucket is set (`DeploymentConfigService.ts:563-574`, `:142`); `iac.settings.get/update` map it to `code: 'setup_incomplete'` (`iac-settings.controller.ts:135-137`, `:191-193`). Matches the `pulumi-infra-program` "No local configuration fallback" scenario.
 2. **Two read contracts on one service**: `getGameServers` never rejects and negatively caches `[]` for the TTL on any failure (`DeploymentConfigService.ts:300-338`); `getRawConfig`/`getTopLevelSettings` reject (`:351-353`, `:418-423`). A missing object is a `ConfigurationObjectMissingError`, which `iac.settings.get` reports as `code: 'not_found'`; `AwsRemoteFileStore.get` rejects when S3 omits the body or ETag, so an unreadable object is never reported as "not found".
 3. **A transient read failure fails drift**: `DriftService.getDrift` uses the rejecting `getGameServersStrict`, so an unreadable config never reads as "no games declared"; the banner hides on the failed poll.
-4. **Drift is narrower than the config**: only `image`, `cpu`, `memory`, `ports` (with `webPort` folded in as a marker) and `volumes` are compared (`DriftService.ts:13-20`; closed set `drift.ts:26`). `environment`, `command`, `https`, `healthCheck` and `pinnedHostname` (`gameServerConfig.ts:245-313`) never produce `config_drift`, and top-level settings (watchdog tunables, base allowlists) are not diffed at all. A declared-and-deployed game missing from the applied map yields no entry (`DriftService.ts:139-142`), which only matters on legacy stacks without `appliedGameServers` (`:169`).
+4. **Drift covers every game field**: `COMPARED_FIELDS` is keyed by `DriftChangedField`, derived from `GameServerConfig`, so an uncompared field is a compile error. Top-level settings (watchdog tunables, base allowlists) are not diffed. A declared-and-deployed game missing from the applied map yields no entry, which only matters on legacy stacks without `appliedGameServers`.
 5. **Every drift poll bypasses the config cache**: `getDrift` calls `invalidateCache()` before each read (`DriftService.ts:209`), so the 30 s banner poll (`pending-changes-banner.component.tsx:126-128`) is one S3 GET per tick and also evicts the cache other callers share.
 6. **Writes and restore are etag-guarded**: `putRawConfig` passes `ifMatch` and rethrows `RemoteFileConflictError` as `OptimisticLockError` (`DeploymentConfigService.ts:616-639`). `restoreRawConfig` conditions its put on the head etag it reads for the rename guard, so a game edit (which does not take the run lock) landing in between fails with `OptimisticLockError` instead of being overwritten.
 7. **`projectName`/`runsTableName` are immutable after bootstrap**: `assertRunsTableNameStable` (`DeploymentConfigService.ts:756-780`) runs on both settings patches (`:731-739`) and restores (`:383-385`); the controller maps `RunsTableRenameError` to per-field `validation` issues (`iac-settings.controller.ts:170-181`).

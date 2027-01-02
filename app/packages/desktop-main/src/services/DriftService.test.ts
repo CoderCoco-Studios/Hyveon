@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { GameServer, StackOutputs } from '@hyveon/shared';
+import type { DriftChangedField, GameServer, GameServerHealthCheck, StackOutputs } from '@hyveon/shared';
 
 vi.mock('../logger.js', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -44,6 +44,17 @@ function makeConfig(outputs: Partial<StackOutputs> | null = DEFAULT_OUTPUTS): Co
 function makeDeploymentConfig(declared: GameServer[] = []): DeploymentConfigService {
   return deploymentConfigStub({ declared });
 }
+
+/** Health check whose `exists` condition needs no `value`. */
+const HEALTH_CHECK: GameServerHealthCheck = {
+  kind: 'http',
+  scheme: 'http',
+  port: 25565,
+  path: '/status',
+  method: 'GET',
+  timeoutMs: 1000,
+  activeWhen: { jsonPath: '$.players', operator: 'exists' },
+};
 
 describe('computeDrift', () => {
   // @spec CONFIG-DRIFT-003
@@ -191,12 +202,18 @@ describe('computeDrift', () => {
     });
   });
 
-  it.each<[keyof Omit<GameServer, 'name'>, Partial<GameServer>]>([
+  // @spec CONFIG-DRIFT-005, CONFIG-DRIFT-008
+  it.each<[DriftChangedField, Partial<GameServer>]>([
     ['image', { image: 'other/image:latest' }],
     ['cpu', { cpu: 4096 }],
     ['memory', { memory: 4096 }],
     ['ports', { ports: [{ container: 12345, protocol: 'tcp' }] }],
     ['volumes', { volumes: [{ name: 'other', container_path: '/other' }] }],
+    ['command', { command: ['./start.sh'] }],
+    ['healthCheck', { healthCheck: HEALTH_CHECK }],
+    ['pinnedHostname', { pinnedHostname: 'foundry-host' }],
+    ['connect_message', { connect_message: 'Join at {host}' }],
+    ['file_seeds', { file_seeds: [{ path: '/data/server.cfg', content: 'difficulty=hard' }] }],
   ])('should report config_drift with changedFields: [%s] when only the %s field differs', (field, override) => {
     const declared = buildGameServer('minecraft', override);
     const applied = {
@@ -211,6 +228,99 @@ describe('computeDrift', () => {
 
     expect(result).toEqual({
       entries: [{ game: 'minecraft', kind: 'config_drift', changedFields: [field] }],
+    });
+  });
+
+  // @spec CONFIG-DRIFT-005
+  it('should report both ports and https when a game switches to https', () => {
+    const applied = buildGameServer('foundry', { ports: [{ container: 30000, protocol: 'tcp' }] });
+    const declared = { ...applied, https: true, webPort: 30000, ports: [] };
+
+    expect(computeDrift([declared], { foundry: applied }, ['foundry'])).toEqual({
+      entries: [{ game: 'foundry', kind: 'config_drift', changedFields: ['ports', 'https'] }],
+    });
+  });
+
+  // @spec CONFIG-DRIFT-010
+  it('should report the applied and declared value of each added, edited and removed environment variable', () => {
+    const declared = buildGameServer('vein', {
+      environment: [
+        { name: 'MAX_PLAYERS', value: '8' },
+        { name: 'AUTOSAVE_INTERVAL', value: '300' },
+        { name: 'SERVER_NAME', value: 'Coco' },
+      ],
+    });
+    const applied = {
+      ...declared,
+      environment: [
+        { name: 'SERVER_NAME', value: 'Coco' },
+        { name: 'MAX_PLAYERS', value: '4' },
+        { name: 'DEBUG', value: '' },
+      ],
+    };
+
+    expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({
+      entries: [
+        {
+          game: 'vein',
+          kind: 'config_drift',
+          changedFields: ['environment'],
+          environmentChanges: [
+            { name: 'MAX_PLAYERS', applied: '4', declared: '8' },
+            { name: 'AUTOSAVE_INTERVAL', declared: '300' },
+            { name: 'DEBUG', applied: '' },
+          ],
+        },
+      ],
+    });
+  });
+
+  // @spec CONFIG-DRIFT-006
+  it('should not report environment drift when only the variable order differs', () => {
+    const environment = [
+      { name: 'A', value: '1' },
+      { name: 'B', value: '2' },
+    ];
+    const declared = buildGameServer('vein', { environment });
+    const applied = { ...declared, environment: [...environment].reverse() };
+
+    expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({ entries: [] });
+  });
+
+  // @spec CONFIG-DRIFT-006
+  it('should treat omitted optional fields as equal to their defaults', () => {
+    const declared = buildGameServer('vein', { environment: [], command: [], https: false, file_seeds: [] });
+    const applied = {
+      image: declared.image,
+      cpu: declared.cpu,
+      memory: declared.memory,
+      ports: declared.ports,
+      volumes: declared.volumes,
+    };
+
+    expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({ entries: [] });
+  });
+
+  // @spec CONFIG-DRIFT-006
+  it('should not report healthCheck drift when the applied snapshot dropped a null member or reordered keys', () => {
+    const { kind, ...rest } = HEALTH_CHECK;
+    const declared = buildGameServer('vein', {
+      healthCheck: { ...HEALTH_CHECK, activeWhen: { ...HEALTH_CHECK.activeWhen, value: null } },
+    });
+    const applied = { ...declared, healthCheck: { ...rest, kind } };
+
+    expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({ entries: [] });
+  });
+
+  // @spec CONFIG-DRIFT-010
+  it('should report a changed health-check credential by field name only', () => {
+    const declared = buildGameServer('vein', {
+      healthCheck: { ...HEALTH_CHECK, auth: { secretArn: 'arn:aws:secretsmanager:us-east-1:1:secret:new' } },
+    });
+    const applied = { ...declared, healthCheck: HEALTH_CHECK };
+
+    expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({
+      entries: [{ game: 'vein', kind: 'config_drift', changedFields: ['healthCheck'] }],
     });
   });
 

@@ -581,15 +581,16 @@ Per game, the pure `computeDrift()` function classifies:
 
 - **`pending_create`** — declared but not yet in the deployed set.
 - **`pending_delete`** — deployed but no longer declared.
-- **`config_drift`** — declared and deployed, but `image`/`cpu`/`memory`/
-  `ports`/`volumes` differ from what was last applied, with `changedFields`
-  listing exactly which. `ports`/`volumes` comparisons are order-insensitive
+- **`config_drift`** — declared and deployed, but at least one game field
+  differs from what was last applied, with `changedFields` listing exactly
+  which. An `environment` change also carries `environmentChanges`, the applied and declared value of each added, removed or edited variable. The report goes only to the renderer and is never logged.
+  `ports`/`volumes`/`environment` comparisons are order-insensitive
   (canonicalized before comparing), since JSON key order isn't guaranteed
   stable and reordering entries in the configuration isn't a real config
   change. A `webPort` change is reported under `ports` (there is no separate
   field), and both sides pass through `normalizeGameServer` before comparing,
   so a snapshot applied in the legacy https shape does not show as drift.
-- Games matching on every compared field produce no entry — the report only
+- Games matching on every field produce no entry — the report only
   lists what's out of sync.
 
 If the declared config cannot be read, `getDrift()` fails (logging a warning and rejecting with just the message) instead of treating the games as undeclared, so a transient read failure never shows every deployed game as `pending_delete`; the pending-changes banner hides itself on a failed poll.
