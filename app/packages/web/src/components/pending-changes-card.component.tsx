@@ -22,7 +22,7 @@ const FIELD_LABELS: Record<DriftChangedField, string> = {
 /** One side of an environment change, telling a variable that isn't set apart from one set to an empty string. */
 function EnvironmentValue({ value }: { value: string | undefined }) {
   if (value) {
-    return <span className="font-[var(--font-mono)] break-all">{value}</span>;
+    return <span className="font-[var(--font-mono)] whitespace-pre-wrap break-all">{value}</span>;
   }
   return (
     <span className="italic text-[var(--color-muted-foreground)]">{value === undefined ? 'Not set' : 'Empty'}</span>

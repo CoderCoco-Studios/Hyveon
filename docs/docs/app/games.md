@@ -70,14 +70,7 @@ exist and can still be started — but there is no declaration for it any more.
 The usual cause is having pressed **Remove game** without running a plan/apply
 afterwards.
 
-**"Config drift" compares against the last-applied Pulumi stack snapshot, not
-live AWS state.** It flags "this field was edited since the last apply", not
-"someone changed the running task out-of-band from the AWS console" — the app
-never reads live ECS/EFS state for this comparison. Hover the chip's tooltip
-to see which fields changed, or open the game for the old and new value of each
-changed environment variable; running a plan/apply from
-[Infrastructure](/app/iac) resolves it the same way it resolves **Pending
-deploy**.
+**"Config drift" compares against the last-applied Pulumi stack snapshot, not live AWS state.** It flags "this field was edited since the last apply", not "someone changed the running task out-of-band from the AWS console" — the app never reads live ECS/EFS state for this comparison. Hover the chip's tooltip to see which fields changed, or open the game for the old and new value of each changed environment variable; running a plan/apply from [Infrastructure](/app/iac) resolves it the same way it resolves **Pending deploy**.
 
 Because there is no declaration, an undeclared row has no config to show: its
 Image, Ports, CPU and Memory columns are all `—`. Applying a plan is what

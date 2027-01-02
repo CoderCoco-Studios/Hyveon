@@ -15,26 +15,38 @@ import { errMessage, normalizeGameServer } from '@hyveon/shared';
 /** A game's configuration without its map key, as both the declared and the applied side hold it. */
 type ComparableGame = Omit<GameServer, 'name'>;
 
+/** Fills in the documented `'raw'` default for an omitted `auth.type`, leaving a health check without `auth` as is. */
+function withDefaultAuthType(healthCheck: GameServer['healthCheck']): GameServer['healthCheck'] {
+  if (!healthCheck?.auth) return healthCheck;
+  return {
+    ...healthCheck,
+    auth: { ...healthCheck.auth, type: healthCheck.auth.type ?? 'raw' },
+  };
+}
+
 // @spec CONFIG-DRIFT-005, CONFIG-DRIFT-006, CONFIG-DRIFT-008
 /**
  * Accessor for every field compared for a `'config_drift'` finding. Keyed by {@link DriftChangedField} so a config
  * field without a comparison fails to compile. Key order is the order `changedFields` is reported in, and an omitted
- * optional field reads as its default.
+ * optional field, nested ones included, reads as its default.
  */
 const COMPARED_FIELDS: Record<DriftChangedField, (game: ComparableGame) => unknown> = {
   image: (game) => game.image,
   cpu: (game) => game.cpu,
   memory: (game) => game.memory,
   // `webPort` is folded into the `ports` finding (no separate DriftChangedField) as a marker entry.
-  ports: (game) => (game.webPort === undefined ? game.ports : [...game.ports, { webPort: game.webPort }]),
+  ports: (game) => [
+    ...game.ports.map((port) => ({ ...port, visibility: port.visibility ?? 'public' })),
+    ...(game.webPort === undefined ? [] : [{ webPort: game.webPort }]),
+  ],
   volumes: (game) => game.volumes,
   environment: (game) => game.environment ?? [],
   command: (game) => game.command ?? [],
   https: (game) => game.https ?? false,
-  healthCheck: (game) => game.healthCheck ?? null,
+  healthCheck: (game) => withDefaultAuthType(game.healthCheck) ?? null,
   pinnedHostname: (game) => game.pinnedHostname ?? null,
   connect_message: (game) => game.connect_message ?? null,
-  file_seeds: (game) => game.file_seeds ?? [],
+  file_seeds: (game) => (game.file_seeds ?? []).map((seed) => ({ ...seed, mode: seed.mode ?? '0644' })),
 };
 
 /** Array fields whose entry order has no meaning, so reordering them is not a change. */

@@ -181,7 +181,7 @@ set of pending changes*, not to a simple "hide" flag. Concretely:
   wiped, so if the same change reappears later you are told about it again.
 - Restarting or reloading the app clears the dismissal.
 
-The banner counts games, not fields: any edit to a game's configuration, including its environment variables, marks that game as one pending update. Changes to the deployment settings on the Settings page are not counted but still take effect on the next apply.
+The banner counts games, not fields: a game whose configuration differs from the last apply, including in its environment variables, is one pending update. Only reordering its ports, volumes or environment variables does not count. Changes to the deployment settings on the Settings page are not counted but still take effect on the next apply.
 
 The banner is also hidden — rather than showing a broken state — if the drift
 check itself fails.

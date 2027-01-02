@@ -312,6 +312,24 @@ describe('computeDrift', () => {
     expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({ entries: [] });
   });
 
+  // @spec CONFIG-DRIFT-006
+  it('should treat omitted port visibility, auth type and seed mode as equal to their defaults', () => {
+    const secretArn = 'arn:aws:secretsmanager:us-east-1:1:secret:same';
+    const declared = buildGameServer('vein', {
+      ports: [{ container: 25565, protocol: 'tcp', visibility: 'public' }],
+      healthCheck: { ...HEALTH_CHECK, auth: { type: 'raw', secretArn } },
+      file_seeds: [{ path: '/data/server.cfg', content: 'x', mode: '0644' }],
+    });
+    const applied = {
+      ...declared,
+      ports: [{ container: 25565, protocol: 'tcp' }],
+      healthCheck: { ...HEALTH_CHECK, auth: { secretArn } },
+      file_seeds: [{ path: '/data/server.cfg', content: 'x' }],
+    };
+
+    expect(computeDrift([declared], { vein: applied }, ['vein'])).toEqual({ entries: [] });
+  });
+
   // @spec CONFIG-DRIFT-010
   it('should report a changed health-check credential by field name only', () => {
     const declared = buildGameServer('vein', {
