@@ -205,6 +205,8 @@ describe('LogsPage', () => {
 
       const box = screen.getByTestId('logs-viewer');
       stubScrollGeometry(box, { scrollHeight: 500, clientHeight: 100 });
+      Object.defineProperty(box, 'scrollTop', { configurable: true, writable: true, value: 400 });
+      fireEvent.scroll(box);
       Object.defineProperty(box, 'scrollTop', { configurable: true, writable: true, value: 50 });
       fireEvent.scroll(box);
 
@@ -227,6 +229,8 @@ describe('LogsPage', () => {
 
       const box = screen.getByTestId('logs-viewer');
       stubScrollGeometry(box, { scrollHeight: 500, clientHeight: 100 });
+      Object.defineProperty(box, 'scrollTop', { configurable: true, writable: true, value: 400 });
+      fireEvent.scroll(box);
       Object.defineProperty(box, 'scrollTop', { configurable: true, writable: true, value: 50 });
       fireEvent.scroll(box);
       expect(screen.getByRole('checkbox', { name: 'Autoscroll' })).not.toBeChecked();

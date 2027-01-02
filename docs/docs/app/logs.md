@@ -85,9 +85,11 @@ matching lines destroys the context you needed the search for.
 
 ## Autoscroll
 
-The **Autoscroll** checkbox is on by default: every new line jumps the view to
-the bottom. Unchecking it freezes the scroll position so you can read
-something while the stream continues.
+The **Autoscroll** checkbox is on by default: every new line jumps the view to the bottom. Unchecking it freezes the scroll position so you can read something while the stream continues.
+
+Scrolling up, even slightly, unchecks it for you, so new lines never pull the view back down while you read. Scrolling back to the bottom of the live view checks it again.
+
+Checking **Autoscroll** while you are browsing history does the same as [**Jump to latest**](#the-300-line-window-and-scrolling-up-for-history): it returns you to the live tail and follows it.
 
 Autoscroll is also suppressed while the stream is paused.
 
@@ -126,7 +128,7 @@ What changed is that this is no longer a hard ceiling on how far back you can
 see. Scroll near the top of the log box and the viewer switches into
 **historical mode** and fetches an older page of CloudWatch log events
 automatically, prepending it above what is already loaded. Keep scrolling up
-and it keeps paging back through history, one `WINDOW_SIZE` page at a time —
+and it keeps paging back through history, one 150-line page at a time, holding the lines you are reading in place —
 including across however many separate CloudWatch log streams a restarted
 game server or Lambda instance produced, so a restart never hides older lines
 behind a "beginning of retention" marker that isn't real.
@@ -144,12 +146,12 @@ described above. A **Jump to latest** button appears, floating at the bottom
 of the log box, for as long as you are in historical mode.
 
 Scrolling back down toward the bottom of a loaded historical window pages
-forward the same way scrolling up pages backward — one `WINDOW_SIZE` page at
+forward the same way scrolling up pages backward — one 150-line page at
 a time, not one big jump — so continuing to scroll down eventually catches
 you back up to the present without losing anything in between. This does not
 by itself return you to live-tail mode.
 
-Clicking **Jump to latest** is the only way to leave historical mode.
+Clicking **Jump to latest**, or checking **Autoscroll**, leaves historical mode.
 Pressing **Resume** while paused does not — see [Pause and
 Resume](#pause-and-resume) above. **Jump to latest** discards everything
 currently loaded or buffered — the historical window and any live lines held
